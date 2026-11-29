@@ -7,26 +7,26 @@ export const ROLE_HOME = {
 
 export const ROLE_TABS = {
   Admin: [
-    { to: "/admin/dashboard", label: "Dashboard" },
+    { to: "/admin/dashboard", label: "Dashboard Overview" },
+    { to: "/admin/users", label: "Staff & Doctors" },
+    { to: "/admin/facilities", label: "Cabins & Wards" },
     { to: "/admin/appointments", label: "Appointments" },
-    { to: "/admin/users", label: "Users & Roles" },
-    { to: "/admin/doctors", label: "Doctors" },
-    { to: "/admin/billing", label: "Billing Overview" },
-    { to: "/admin/calendar", label: "Calendar" },
+    { to: "/admin/billing", label: "Billing Audit" },
+    { to: "/my-profile", label: "Theme & Settings" },
   ],
   Doctor: [
-    { to: "/doctor/dashboard", label: "Dashboard" },
-    { to: "/doctor/appointments", label: "My Appointments" },
-    { to: "/doctor/consultations", label: "Consultations" },
-    { to: "/doctor/patients", label: "My Patients" },
-    { to: "/doctor/calendar", label: "Calendar" },
+    { to: "/doctor/dashboard", label: "Dashboard Overview" },
+    { to: "/doctor/consultations", label: "OPD Queue & Consult" },
+    { to: "/doctor/patients", label: "Patient History" },
+    { to: "/doctor/calendar", label: "My Schedule" },
+    { to: "/my-profile", label: "Profile & Theme" },
   ],
   Receptionist: [
     { to: "/reception/dashboard", label: "Dashboard" },
     { to: "/reception/patients", label: "Patients" },
     { to: "/reception/appointments", label: "Appointments" },
+    { to: "/reception/facilities", label: "Cabins & Beds" },
     { to: "/reception/billing", label: "Billing" },
-    { to: "/reception/doctors", label: "Doctors" },
     { to: "/reception/calendar", label: "Calendar" },
   ],
   Patient: [

@@ -9,6 +9,8 @@ import {
   Activity,
   Clock,
   CheckCircle2,
+  Building2,
+  BedDouble,
 } from "lucide-react";
 import api from "../../api/axiosClient.js";
 import { AppContext } from "../../context/AppContext.jsx";
@@ -52,7 +54,13 @@ const DashboardWorkspace = () => {
     const load = async () => {
       setLoading(true);
       try {
-        const { data } = await api.get("/api/dashboard");
+        const endpoint =
+          userData?.role === "Admin"
+            ? "/api/dashboard/admin"
+            : userData?.role === "Doctor"
+            ? "/api/dashboard/doctor"
+            : "/api/dashboard";
+        const { data } = await api.get(endpoint);
         if (data.success) setDash(data);
       } catch (err) {
         toast.error(err.response?.data?.message || "Failed to load dashboard");
@@ -96,6 +104,18 @@ const DashboardWorkspace = () => {
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white mt-0.5">
             Welcome, {userData?.name}
           </h1>
+          {role === "Doctor" && kpis.assignedCabin && (
+            <div className="mt-2 inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold border border-primary/30 bg-primary/10 text-primary">
+              <span>
+                Doctor Cabin {kpis.assignedCabin.unitCode}:{" "}
+                {kpis.assignedCabin.status === "Occupied"
+                  ? `Occupied by ${kpis.assignedCabin.occupantName || "Patient"} (${
+                      kpis.assignedCabin.occupantUhid || "In Cabin"
+                    })`
+                  : kpis.assignedCabin.status}
+              </span>
+            </div>
+          )}
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             {role === "Admin" &&
               "Hospital-wide KPIs, user & role governance, master appointments, and billing overview."}
@@ -156,35 +176,114 @@ const DashboardWorkspace = () => {
 
       {/* Role-Specific Q03.3 KPI Cards */}
       {role === "Admin" && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <KpiCard
-            title="Active Doctors"
-            value={kpis.doctors ?? 0}
-            icon={Stethoscope}
-            onClick={() => navigate("/admin/doctors")}
-          />
-          <KpiCard
-            title="Registered Patients"
-            value={kpis.patients ?? 0}
-            icon={Users}
-            subtitle={`${kpis.users ?? 0} total HMS accounts`}
-            onClick={() => navigate("/admin/users")}
-          />
-          <KpiCard
-            title="Master Appointments"
-            value={kpis.appointments ?? 0}
-            icon={CalendarDays}
-            subtitle={`${kpis.todayAppointments ?? 0} scheduled today`}
-            onClick={() => navigate("/admin/appointments")}
-          />
-          <KpiCard
-            title="Revenue Collected"
-            value={`${currencySymbol}${kpis.paidRevenue ?? 0}`}
-            icon={IndianRupee}
-            subtitle={`${currencySymbol}${kpis.pendingRevenue ?? 0} pending`}
-            onClick={() => navigate("/admin/billing")}
-          />
-        </div>
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <KpiCard
+              title="Active Doctors"
+              value={kpis.doctors ?? 0}
+              icon={Stethoscope}
+              onClick={() => navigate("/admin/doctors")}
+            />
+            <KpiCard
+              title="Registered Patients"
+              value={kpis.patients ?? 0}
+              icon={Users}
+              subtitle={`${kpis.users ?? 0} total HMS accounts`}
+              onClick={() => navigate("/admin/users")}
+            />
+            <KpiCard
+              title="Master Appointments"
+              value={kpis.appointments ?? 0}
+              icon={CalendarDays}
+              subtitle={`${kpis.todayAppointments ?? 0} scheduled today`}
+              onClick={() => navigate("/admin/appointments")}
+            />
+            <KpiCard
+              title="Revenue Collected"
+              value={`${currencySymbol}${kpis.paidRevenue ?? 0}`}
+              icon={IndianRupee}
+              subtitle={`${currencySymbol}${kpis.pendingRevenue ?? 0} pending`}
+              onClick={() => navigate("/admin/billing")}
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div
+              onClick={() => navigate("/admin/facilities")}
+              className="p-5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-sm cursor-pointer hover:border-primary transition"
+            >
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-medium uppercase text-slate-500">
+                  Doctor Cabins
+                </p>
+                {kpis.doctorCabins?.total > 0 &&
+                  kpis.doctorCabins?.occupied >= kpis.doctorCabins?.total && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-600 text-white">
+                      FULL
+                    </span>
+                  )}
+              </div>
+              <p className="text-2xl font-bold mt-1">
+                {kpis.doctorCabins?.occupied ?? 0} /{" "}
+                {kpis.doctorCabins?.total ?? 0} Occupied
+              </p>
+              <p className="text-xs text-slate-400 mt-1">
+                Live OPD Cabin Occupancy
+              </p>
+            </div>
+
+            <div
+              onClick={() => navigate("/admin/facilities")}
+              className="p-5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-sm cursor-pointer hover:border-primary transition"
+            >
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-medium uppercase text-slate-500">
+                  Ward Beds
+                </p>
+                {kpis.wardBeds?.total > 0 &&
+                  kpis.wardBeds?.occupied >= kpis.wardBeds?.total && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-600 text-white">
+                      FULL
+                    </span>
+                  )}
+              </div>
+              <p className="text-2xl font-bold mt-1">
+                {kpis.wardBeds?.occupied ?? 0} / {kpis.wardBeds?.total ?? 0}{" "}
+                Occupied
+              </p>
+              <div className="flex flex-wrap gap-1.5 mt-1.5">
+                {(kpis.wardBreakdown || []).map((w) => (
+                  <span
+                    key={w.wardType}
+                    className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                      w.total > 0 && w.occupied >= w.total
+                        ? "bg-rose-100 text-rose-700"
+                        : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                    }`}
+                  >
+                    {w.wardType}: {w.occupied}/{w.total}
+                    {w.total > 0 && w.occupied >= w.total ? " FULL" : ""}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div
+              onClick={() => navigate("/admin/facilities")}
+              className="p-5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-sm cursor-pointer hover:border-primary transition"
+            >
+              <p className="text-xs font-medium uppercase text-slate-500">
+                Admin Cabins
+              </p>
+              <p className="text-2xl font-bold mt-1">
+                {kpis.adminCabins?.occupied ?? 0} /{" "}
+                {kpis.adminCabins?.total ?? 0} Active
+              </p>
+              <p className="text-xs text-slate-400 mt-1">
+                Administration Units
+              </p>
+            </div>
+          </div>
+        </>
       )}
 
       {role === "Doctor" && (
@@ -234,10 +333,11 @@ const DashboardWorkspace = () => {
             onClick={() => navigate("/reception/appointments")}
           />
           <KpiCard
-            title="Available Doctors"
-            value={kpis.availableDoctors ?? 0}
-            icon={Stethoscope}
-            onClick={() => navigate("/reception/doctors")}
+            title="Cabins & Ward Beds"
+            value={`${kpis.wardBedsOccupied ?? 0}/${kpis.wardBedsTotal ?? 0} Beds`}
+            icon={BedDouble}
+            subtitle={`${kpis.cabinsOccupied ?? 0}/${kpis.cabinsTotal ?? 0} cabins · ${kpis.pendingBedAllocations ?? 0} pending bed`}
+            onClick={() => navigate("/reception/facilities")}
           />
           <KpiCard
             title="Pending Bills"

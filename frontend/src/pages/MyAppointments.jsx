@@ -176,7 +176,17 @@ const MyAppointments = () => {
                   </p>
                   <p className="text-primary font-medium">
                     {item.docData?.speciality}
+                    {(item.cabinCode || item.docData?.cabinCode) && (
+                      <span className="ml-2 font-mono text-xs px-2 py-0.5 rounded bg-primary/10">
+                        Doctor Cabin: {item.cabinCode || item.docData?.cabinCode}
+                      </span>
+                    )}
                   </p>
+                  {item.assignedBedCode && (
+                    <p className="text-xs font-mono text-amber-600 dark:text-amber-300">
+                      Ward Bed: {item.assignedBedCode} ({item.admissionStatus})
+                    </p>
+                  )}
                   <p className="text-xs text-slate-500">
                     {item.docData?.address?.line1} ·{" "}
                     {item.docData?.address?.line2}
@@ -372,6 +382,19 @@ const MyAppointments = () => {
                   </span>
                 </div>
               ))}
+              {activeBill.bedCharges > 0 && (
+                <div className="flex justify-between text-xs text-slate-600 dark:text-slate-300">
+                  <span>
+                    Ward Bed ({activeBill.bedCode} · {activeBill.bedDays}d ×{" "}
+                    {currencySymbol}
+                    {activeBill.bedDailyRate})
+                  </span>
+                  <span>
+                    {currencySymbol}
+                    {activeBill.bedCharges}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between py-1 border-t border-slate-200 dark:border-slate-700">
                 <span>Subtotal</span>
                 <span>

@@ -12,6 +12,7 @@ import consultationRouter from "./routes/consultationRoute.js";
 import billingRouter from "./routes/billingRoute.js";
 import dashboardRouter from "./routes/dashboardRoute.js";
 import doctorsRouter from "./routes/doctorsRoute.js";
+import facilityRouter from "./routes/facilityRoute.js";
 
 export const createApp = () => {
   const app = express();
@@ -28,6 +29,7 @@ export const createApp = () => {
   app.use("/api/billing", billingRouter);
   app.use("/api/dashboard", dashboardRouter);
   app.use("/api/doctors", doctorsRouter);
+  app.use("/api/facilities", facilityRouter);
 
   // Baseline HMS Routes (protected via unified JWT + RBAC middleware)
   app.use("/api/admin", adminRouter);

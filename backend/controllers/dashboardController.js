@@ -3,6 +3,7 @@ import doctorModel from "../model/doctorModel.js";
 import appointmentModel from "../model/appointmentModel.js";
 import Consultation from "../models/Consultation.js";
 import Bill from "../models/Bill.js";
+import Facility from "../models/Facility.js";
 
 const getTodaySlotString = () => {
   const d = new Date();
@@ -25,20 +26,43 @@ export const getRoleDashboard = async (req, res) => {
         totalUsers,
         appointments,
         bills,
+        facilities,
       ] = await Promise.all([
         doctorModel.countDocuments(),
         User.countDocuments({ role: "Patient" }),
         User.countDocuments(),
         appointmentModel.find({}).sort({ date: -1 }).lean(),
         Bill.find({}).lean(),
+        Facility.find({}).lean(),
       ]);
+
+      const countFac = (cat) => {
+        const list = facilities.filter((f) => f.category === cat);
+        return {
+          total: list.length,
+          occupied: list.filter((f) => f.status === "Occupied").length,
+        };
+      };
+
+      const wardBreakdown = ["General Ward", "Semi-Private", "ICU"].map(
+        (wt) => {
+          const grp = facilities.filter(
+            (f) => f.category === "Ward Bed" && f.wardType === wt
+          );
+          return {
+            wardType: wt,
+            total: grp.length,
+            occupied: grp.filter((f) => f.status === "Occupied").length,
+          };
+        }
+      );
 
       const paidRevenue = bills
         .filter((b) => b.status === "Paid")
-        .reduce((s, b) => s + (b.totalAmount || 0), 0);
+        .reduce((s, b) => s + (b.grandTotal ?? b.totalAmount ?? 0), 0);
       const pendingRevenue = bills
         .filter((b) => b.status === "Pending")
-        .reduce((s, b) => s + (b.totalAmount || 0), 0);
+        .reduce((s, b) => s + (b.grandTotal ?? b.totalAmount ?? 0), 0);
 
       return res.status(200).json({
         success: true,
@@ -52,6 +76,10 @@ export const getRoleDashboard = async (req, res) => {
             .length,
           paidRevenue,
           pendingRevenue,
+          doctorCabins: countFac("Doctor Cabin"),
+          wardBeds: countFac("Ward Bed"),
+          adminCabins: countFac("Admin Cabin"),
+          wardBreakdown,
         },
         latestAppointments: appointments.slice(0, 6),
       });
@@ -59,10 +87,17 @@ export const getRoleDashboard = async (req, res) => {
 
     if (role === "Doctor") {
       const docId = String(req.user.doctorId || "");
-      const [appointments, consultationsCount] = await Promise.all([
-        appointmentModel.find({ docId }).sort({ date: -1 }).lean(),
-        Consultation.countDocuments({ doctorId: req.user._id }),
-      ]);
+      const [appointments, consultationsCount, assignedCabin] =
+        await Promise.all([
+          appointmentModel.find({ docId }).sort({ date: -1 }).lean(),
+          Consultation.countDocuments({ doctorId: req.user._id }),
+          Facility.findOne({
+            category: "Doctor Cabin",
+            assignedDoctorId: docId,
+          })
+            .populate("occupantPatientId", "name uhid")
+            .lean(),
+        ]);
 
       const uniquePatients = new Set(
         appointments.map((a) => String(a.patientId || a.userId))
@@ -76,24 +111,35 @@ export const getRoleDashboard = async (req, res) => {
           todayAppointments: appointments.filter((a) => a.slotDate === todaySlot)
             .length,
           checkedInQueue: appointments.filter(
-            (a) => a.checkedIn && !a.isCompleted && !a.cancelled
+            (a) => a.status === "Checked-In"
           ).length,
           patients: uniquePatients.size,
           consultations: consultationsCount,
+          assignedCabin: assignedCabin
+            ? {
+                unitCode: assignedCabin.unitCode,
+                status: assignedCabin.status,
+                occupantName: assignedCabin.occupantPatientId?.name || null,
+                occupantUhid: assignedCabin.occupantPatientId?.uhid || null,
+              }
+            : null,
         },
         latestAppointments: appointments.slice(0, 6),
       });
     }
 
     if (role === "Receptionist") {
-      const [totalPatients, totalDoctors, appointments, bills] =
+      const [totalPatients, totalDoctors, appointments, bills, facilities] =
         await Promise.all([
           User.countDocuments({ role: "Patient" }),
           doctorModel.countDocuments({ available: true }),
           appointmentModel.find({}).sort({ date: -1 }).lean(),
           Bill.find({}).lean(),
+          Facility.find({}).lean(),
         ]);
 
+      const wardBeds = facilities.filter((f) => f.category === "Ward Bed");
+      const doctorCabins = facilities.filter((f) => f.category === "Doctor Cabin");
       const pendingBills = bills.filter((b) => b.status === "Pending");
       return res.status(200).json({
         success: true,
@@ -104,11 +150,18 @@ export const getRoleDashboard = async (req, res) => {
           todayAppointments: appointments.filter((a) => a.slotDate === todaySlot)
             .length,
           checkedInCount: appointments.filter(
-            (a) => a.checkedIn && !a.cancelled && !a.isCompleted
+            (a) => a.status === "Checked-In"
           ).length,
+          pendingBedAllocations: appointments.filter(
+            (a) => a.admissionStatus === "Pending Bed Allocation"
+          ).length,
+          wardBedsOccupied: wardBeds.filter((b) => b.status === "Occupied").length,
+          wardBedsTotal: wardBeds.length,
+          cabinsOccupied: doctorCabins.filter((c) => c.status === "Occupied").length,
+          cabinsTotal: doctorCabins.length,
           pendingBillsCount: pendingBills.length,
           pendingBillsTotal: pendingBills.reduce(
-            (s, b) => s + (b.totalAmount || 0),
+            (s, b) => s + (b.grandTotal ?? b.totalAmount ?? 0),
             0
           ),
         },

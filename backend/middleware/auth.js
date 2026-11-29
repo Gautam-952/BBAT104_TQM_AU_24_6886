@@ -75,6 +75,7 @@ export const authenticate = async (req, res, next) => {
       uhid: user.uhid || null,
       phone: user.phone || "",
       doctorId: doctorProfileId,
+      doctorProfileId: doctorProfileId,
       preferences: user.preferences || {
         darkMode: false,
         theme: "Clinical Blue",

@@ -9,6 +9,7 @@ import User from "../models/User.js";
 import doctorModel from "../model/doctorModel.js";
 import appointmentModel from "../model/appointmentModel.js";
 import Bill from "../models/Bill.js";
+import Facility from "../models/Facility.js";
 
 process.env.USE_IN_MEMORY_DB = "true";
 process.env.JWT_SECRET = "test_hms_secret_2026";
@@ -58,6 +59,14 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
     assert.ok(existingBill, "Seeded itemized bill must exist");
     assert.equal(existingBill.consultationFee, 600);
     seededBillId = String(existingBill._id);
+
+    const cabins = await Facility.find({ category: "Doctor Cabin" });
+    const beds = await Facility.find({ category: "Ward Bed" });
+    const adminCabins = await Facility.find({ category: "Admin Cabin" });
+    assert.equal(cabins.length, 5);
+    assert.equal(beds.length, 8);
+    assert.equal(adminCabins.length, 2);
+    assert.equal(beds.filter((b) => b.status === "Occupied").length, 2);
   });
 
   it("logs in all 4 seeded demo accounts and verifies GET /api/auth/me", async () => {
@@ -148,13 +157,14 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
     const slotDate = "29_12_2026";
     const slotTime = "03:00 PM";
 
-    // Step 1: Patient books appointment (Scheduled, NO bill created yet)
+    // Step 1: Patient books appointment (Scheduled, cabinCode attached, NO bill yet)
     const bookRes = await request(app)
       .post("/api/appointments")
       .set("Authorization", `Bearer ${patientToken}`)
       .send({ docId: doctorProfileId, slotDate, slotTime });
     assert.equal(bookRes.status, 201);
     assert.equal(bookRes.body.appointment.status, "Scheduled");
+    assert.equal(bookRes.body.appointment.cabinCode, "CAB-101");
     assert.equal(bookRes.body.appointment.amount, 600);
     const apptId = bookRes.body.appointment._id;
 
@@ -174,19 +184,23 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
       .set("Authorization", `Bearer ${receptionToken}`);
     assert.equal(earlyBill.status, 400);
 
-    // Step 2: Receptionist checks in patient (Scheduled -> Checked-In)
+    // Step 2: Receptionist checks in patient (Scheduled -> Checked-In, CAB-101 -> Occupied)
     const checkInRes = await request(app)
       .patch(`/api/appointments/${apptId}/checkin`)
       .set("Authorization", `Bearer ${receptionToken}`);
     assert.equal(checkInRes.status, 200);
     assert.equal(checkInRes.body.appointment.status, "Checked-In");
+    const cabinDuringVisit = await Facility.findOne({ unitCode: "CAB-101" });
+    assert.equal(cabinDuringVisit.status, "Occupied");
 
-    // Step 3: Doctor submits consultation & structured medicines (Checked-In -> Completed)
+    // Step 3: Doctor submits consultation & structured medicines + admissionRecommended
     const consultPayload = {
       appointmentId: apptId,
       patientId: patient1Id,
       diagnosis: "Acute Bronchitis",
       clinicalNotes: "Rest and fluids",
+      admissionRecommended: true,
+      recommendedWard: "General Ward",
       medicines: [
         {
           name: "Paracetamol 500mg",
@@ -241,8 +255,35 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
     assert.equal(docConsult.status, 201);
     assert.equal(docConsult.body.consultation.medicineSubtotal, 220);
     assert.equal(docConsult.body.appointment.status, "Completed");
+    assert.equal(
+      docConsult.body.appointment.admissionStatus,
+      "Pending Bed Allocation"
+    );
 
-    // Step 4: Receptionist generates auto-calculated bill (600 + 220 = 820, GST 5% = 41, Total = 861)
+    // Doctor Cabin automatically freed back to Available
+    const cabinAfterConsult = await Facility.findOne({ unitCode: "CAB-101" });
+    assert.equal(cabinAfterConsult.status, "Available");
+
+    // Poka-Yoke: Allocating an already-occupied Ward Bed (GEN-01) returns 409 Conflict
+    const occupiedBed = await Facility.findOne({ unitCode: "GEN-01" });
+    const conflictBedRes = await request(app)
+      .post(`/api/facilities/beds/${occupiedBed._id}/allocate`)
+      .set("Authorization", `Bearer ${receptionToken}`)
+      .send({ patientId: patient1Id, appointmentId: apptId });
+    assert.equal(conflictBedRes.status, 409);
+
+    // Receptionist allocates Available Ward Bed (GEN-02 @ ₹1200/day)
+    const freeBed = await Facility.findOne({ unitCode: "GEN-02" });
+    const allocBedRes = await request(app)
+      .post(`/api/facilities/beds/${freeBed._id}/allocate`)
+      .set("Authorization", `Bearer ${receptionToken}`)
+      .send({ patientId: patient1Id, appointmentId: apptId });
+    assert.equal(allocBedRes.status, 200);
+    assert.equal(allocBedRes.body.bed.status, "Occupied");
+    assert.equal(allocBedRes.body.appointment.assignedBedCode, "GEN-02");
+    assert.equal(allocBedRes.body.appointment.admissionStatus, "Admitted");
+
+    // Step 4: Receptionist generates auto-calculated bill (600 + 220 + 1200 = 2020, GST 5% = 101, Total = 2121)
     const genBill = await request(app)
       .post(`/api/billing/generate/${apptId}`)
       .set("Authorization", `Bearer ${receptionToken}`)
@@ -251,9 +292,12 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
     const bill = genBill.body.bill;
     assert.equal(bill.consultationFee, 600);
     assert.equal(bill.medicineTotal, 220);
-    assert.equal(bill.subtotal, 820);
-    assert.equal(bill.gstAmount, 41);
-    assert.equal(bill.grandTotal, 861);
+    assert.equal(bill.bedCode, "GEN-02");
+    assert.equal(bill.bedDays, 1);
+    assert.equal(bill.bedCharges, 1200);
+    assert.equal(bill.subtotal, 2020);
+    assert.equal(bill.gstAmount, 101);
+    assert.equal(bill.grandTotal, 2121);
     assert.equal(bill.status, "Pending");
     assert.equal(genBill.body.appointment.status, "Billed");
 
@@ -271,7 +315,7 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
       .send({ paymentMode: "Cash" });
     assert.equal(docPay.status, 403);
 
-    // Step 5: Receptionist marks bill Paid
+    // Step 5: Receptionist marks bill Paid -> automatically discharges bed GEN-02 back to Available
     const recPay = await request(app)
       .patch(`/api/billing/${bill._id}/pay`)
       .set("Authorization", `Bearer ${receptionToken}`)
@@ -281,8 +325,121 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
     assert.equal(recPay.body.bill.paymentMode, "UPI");
     assert.ok(recPay.body.bill.paidAt);
 
+    const bedAfterPay = await Facility.findOne({ unitCode: "GEN-02" });
+    assert.equal(bedAfterPay.status, "Available");
+    assert.equal(bedAfterPay.occupantPatientId, null);
+
     const billedAppt = await appointmentModel.findById(apptId).lean();
     assert.equal(billedAppt.payment, true);
+    assert.equal(billedAppt.admissionStatus, "Discharged");
+
+    // Receptionist blocked from creating facility units or staff accounts (403)
+    const recCreateFac = await request(app)
+      .post("/api/facilities")
+      .set("Authorization", `Bearer ${receptionToken}`)
+      .send({ unitCode: "GEN-99", category: "Ward Bed", wardType: "General Ward" });
+    assert.equal(recCreateFac.status, 403);
+
+    // Doctor calling POST /api/billing/generate/:id or POST /api/users returns 403
+    const docGenBill = await request(app)
+      .post(`/api/billing/generate/${apptId}`)
+      .set("Authorization", `Bearer ${doctorToken}`);
+    assert.equal(docGenBill.status, 403);
+
+    const docCreateUser = await request(app)
+      .post("/api/users")
+      .set("Authorization", `Bearer ${doctorToken}`)
+      .send({
+        name: "Unauthorized Staff",
+        email: "unauth@hms.com",
+        password: "password123",
+        role: "Receptionist",
+        phone: "9876543299",
+      });
+    assert.equal(docCreateUser.status, 403);
+
+    // Doctor A isolation: cannot query Doctor B's appointments or submit consultation for Doctor B's Checked-In visit
+    const docB = await doctorModel.findOne({ email: "meera.nair@hms.com" });
+    const docBAppt = await appointmentModel.findOne({ docId: String(docB._id) });
+    assert.ok(docBAppt, "Seeded Doctor B Checked-In appointment must exist");
+
+    const docAReadDocB = await request(app)
+      .get("/api/appointments/doctor")
+      .query({ doctorId: String(docB._id) })
+      .set("Authorization", `Bearer ${doctorToken}`);
+    assert.equal(docAReadDocB.status, 403);
+
+    const docAConsultDocB = await request(app)
+      .post("/api/consultations")
+      .set("Authorization", `Bearer ${doctorToken}`)
+      .send({
+        appointmentId: String(docBAppt._id),
+        diagnosis: "Cross-doctor hijack attempt",
+      });
+    assert.equal(docAConsultDocB.status, 403);
+
+    // Doctor A can read own patient's clinical history (200), blocked for unassigned patient (403)
+    const ownHistory = await request(app)
+      .get(`/api/patients/${patient1Id}/history`)
+      .set("Authorization", `Bearer ${doctorToken}`);
+    assert.equal(ownHistory.status, 200);
+    assert.ok(ownHistory.body.consultations.length >= 1);
+
+    const unassignedPat = await User.findOne({ email: "arjun.rawat@hms.com" });
+    const otherHistory = await request(app)
+      .get(`/api/patients/${unassignedPat._id}/history`)
+      .set("Authorization", `Bearer ${doctorToken}`);
+    assert.equal(otherHistory.status, 403);
+
+    // Admin validation: reject numeric name ("Dr123") and 9-digit phone ("999999999") with 400
+    const adminBadName = await request(app)
+      .post("/api/users")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        name: "Dr123",
+        email: "bad.doc@hms.com",
+        password: "password123",
+        role: "Doctor",
+        phone: "9876543288",
+      });
+    assert.equal(adminBadName.status, 400);
+
+    const adminBadPhone = await request(app)
+      .post("/api/users")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        name: "Dr Rajesh Verma",
+        email: "bad.phone.doc@hms.com",
+        password: "password123",
+        role: "Doctor",
+        phone: "999999999",
+      });
+    assert.equal(adminBadPhone.status, 400);
+
+    // Admin creating valid Doctor auto-assigns a unique Doctor Cabin (CAB-106)
+    const adminGoodDoc = await request(app)
+      .post("/api/users")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        name: "Dr Rajesh Verma",
+        email: "rajesh.verma@hms.com",
+        password: "password123",
+        role: "Doctor",
+        phone: "9876543288",
+        speciality: "Neurologist",
+      });
+    assert.equal(adminGoodDoc.status, 201);
+    const createdDocProfile = await doctorModel.findById(
+      adminGoodDoc.body.user.doctorId
+    );
+    assert.match(createdDocProfile.cabinCode, /^CAB-\d+$/);
+
+    // Admin Dashboard KPIs include wardBreakdown and facility occupancy
+    const adminDash = await request(app)
+      .get("/api/dashboard/admin")
+      .set("Authorization", `Bearer ${adminToken}`);
+    assert.equal(adminDash.status, 200);
+    assert.ok(Array.isArray(adminDash.body.kpis.wardBreakdown));
 
     // Patient CANNOT cancel a Checked-In / Completed / Billed appointment (400)
     const cancelBilled = await request(app)

@@ -3,6 +3,7 @@ import doctorModel from "../model/doctorModel.js";
 import appointmentModel from "../model/appointmentModel.js";
 import Consultation from "../models/Consultation.js";
 import Bill from "../models/Bill.js";
+import Facility from "../models/Facility.js";
 
 const makeDoctorAvatar = (initials, bg = "#dbeafe", fg = "#1d4ed8") =>
   "data:image/svg+xml;utf8," +
@@ -15,7 +16,7 @@ const formatSlotDate = (dateObj) => {
 };
 
 export const seedDatabase = async () => {
-  // 1. Ensure primary doctor profile exists with fees = 600
+  // 1. Ensure primary doctor & extra doctors exist with cabinCode
   let primaryDocProfile = await doctorModel.findOne({
     email: "doctor@hms.com",
   });
@@ -34,7 +35,8 @@ export const seedDatabase = async () => {
       available: true,
       fee: 600,
       fees: 600,
-      address: { line1: "OPD Wing A, Room 102", line2: "Amrapali Medical Center" },
+      cabinCode: "CAB-101",
+      address: { line1: "CAB-101, OPD Wing A", line2: "Amrapali Medical Center" },
       date: Date.now(),
       slots_booked: {},
     });
@@ -51,7 +53,8 @@ export const seedDatabase = async () => {
       about: "Specialist in women's health, maternal care, and diagnostics.",
       fee: 700,
       fees: 700,
-      address: { line1: "OPD Wing B, Room 204", line2: "Amrapali Medical Center" },
+      cabinCode: "CAB-102",
+      address: { line1: "CAB-102, OPD Wing B", line2: "Amrapali Medical Center" },
     },
     {
       name: "Dr Vikram Joshi",
@@ -63,7 +66,8 @@ export const seedDatabase = async () => {
       about: "Focused on migraine, stroke prevention, and neuro-rehabilitation.",
       fee: 900,
       fees: 900,
-      address: { line1: "Neuro Care Block, Room 301", line2: "Amrapali Medical Center" },
+      cabinCode: "CAB-103",
+      address: { line1: "CAB-103, Neuro Care Block", line2: "Amrapali Medical Center" },
     },
     {
       name: "Dr Ananya Rao",
@@ -75,7 +79,8 @@ export const seedDatabase = async () => {
       about: "Clinical and cosmetic dermatology specialist.",
       fee: 600,
       fees: 600,
-      address: { line1: "Skin & Care Wing, Room 115", line2: "Amrapali Medical Center" },
+      cabinCode: "CAB-104",
+      address: { line1: "CAB-104, Skin & Care Wing", line2: "Amrapali Medical Center" },
     },
     {
       name: "Dr Kabir Patel",
@@ -87,14 +92,16 @@ export const seedDatabase = async () => {
       about: "Compassionate pediatric and adolescent care physician.",
       fee: 550,
       fees: 550,
-      address: { line1: "Child Care Wing, Room 108", line2: "Amrapali Medical Center" },
+      cabinCode: "CAB-105",
+      address: { line1: "CAB-105, Child Care Wing", line2: "Amrapali Medical Center" },
     },
   ];
 
+  const allDoctors = [primaryDocProfile];
   for (const doc of extraDoctors) {
-    const exists = await doctorModel.findOne({ email: doc.email });
-    if (!exists) {
-      await doctorModel.create({
+    let existingDoc = await doctorModel.findOne({ email: doc.email });
+    if (!existingDoc) {
+      existingDoc = await doctorModel.create({
         ...doc,
         password: "seeded-doctor-profile",
         available: true,
@@ -102,9 +109,10 @@ export const seedDatabase = async () => {
         slots_booked: {},
       });
     }
+    allDoctors.push(existingDoc);
   }
 
-  // 2. Seed the 4 required default accounts
+  // 2. Seed the 4 required default role accounts + 2 inpatient sample patients
   const defaultUsers = [
     {
       name: "Hospital Admin",
@@ -140,6 +148,30 @@ export const seedDatabase = async () => {
       bloodGroup: "O+",
       address: { line1: "14 Civil Lines", line2: "Haldwani, Uttarakhand" },
     },
+    {
+      name: "Sneha Kapoor",
+      email: "sneha.kapoor@hms.com",
+      password: "patient123",
+      role: "Patient",
+      phone: "9876543214",
+      age: 34,
+      gender: "Female",
+      dob: "1992-08-21",
+      bloodGroup: "A+",
+      address: { line1: "88 Nainital Road", line2: "Haldwani, Uttarakhand" },
+    },
+    {
+      name: "Arjun Rawat",
+      email: "arjun.rawat@hms.com",
+      password: "patient123",
+      role: "Patient",
+      phone: "9876543215",
+      age: 45,
+      gender: "Male",
+      dob: "1981-02-10",
+      bloodGroup: "B+",
+      address: { line1: "21 Kaladhungi Road", line2: "Haldwani, Uttarakhand" },
+    },
   ];
 
   const seededUsers = {};
@@ -151,12 +183,138 @@ export const seedDatabase = async () => {
       existing.doctorId = primaryDocProfile._id;
       await existing.save();
     }
-    seededUsers[u.role] = existing;
+    seededUsers[u.email] = existing;
   }
 
-  // 3. Seed realistic multi-stage OPD appointments, consultations & auto-calculated bills
+  const adminUser = seededUsers["admin@hms.com"];
+  const doctorUser = seededUsers["doctor@hms.com"];
+  const receptionUser = seededUsers["reception@hms.com"];
+  const patientUser = seededUsers["patient@hms.com"];
+  const inpatient1 = seededUsers["sneha.kapoor@hms.com"];
+  const inpatient2 = seededUsers["arjun.rawat@hms.com"];
+
+  // 3. Seed Facility units (Doctor Cabins, Admin Cabins, Ward Beds) if empty
+  const facilityCount = await Facility.countDocuments();
+  if (facilityCount === 0) {
+    // 1 Doctor Cabin per Doctor (CAB-101 .. CAB-105)
+    for (let i = 0; i < allDoctors.length; i++) {
+      const d = allDoctors[i];
+      const code = d.cabinCode || `CAB-${101 + i}`;
+      if (!d.cabinCode) {
+        d.cabinCode = code;
+        await d.save();
+      }
+      await Facility.create({
+        unitCode: code,
+        label: `${d.speciality} OPD Cabin`,
+        category: "Doctor Cabin",
+        wardType: "OPD",
+        dailyRate: 0,
+        status: i === 1 ? "Occupied" : "Available",
+        assignedDoctorId: d._id,
+        occupantPatientId: i === 1 ? inpatient1?._id || null : null,
+        assignedAt: i === 1 ? new Date() : null,
+      });
+    }
+
+    // 2 Admin Cabins
+    await Facility.create([
+      {
+        unitCode: "ADM-01",
+        label: "Medical Director",
+        category: "Admin Cabin",
+        wardType: "Administration",
+        dailyRate: 0,
+        status: "Occupied",
+        occupantPatientId: null,
+        assignedAt: new Date(),
+      },
+      {
+        unitCode: "ADM-02",
+        label: "TQM & Billing Office",
+        category: "Admin Cabin",
+        wardType: "Administration",
+        dailyRate: 0,
+        status: "Available",
+      },
+    ]);
+
+    // 8 Ward Beds (GEN-01..04 @ 1200, SEM-01..02 @ 2500, ICU-01..02 @ 5000)
+    await Facility.create([
+      {
+        unitCode: "GEN-01",
+        label: "General Ward A - Bed 1",
+        category: "Ward Bed",
+        wardType: "General Ward",
+        dailyRate: 1200,
+        status: "Occupied",
+        occupantPatientId: inpatient1?._id || null,
+        assignedAt: new Date(Date.now() - 86400000),
+      },
+      {
+        unitCode: "GEN-02",
+        label: "General Ward A - Bed 2",
+        category: "Ward Bed",
+        wardType: "General Ward",
+        dailyRate: 1200,
+        status: "Available",
+      },
+      {
+        unitCode: "GEN-03",
+        label: "General Ward A - Bed 3",
+        category: "Ward Bed",
+        wardType: "General Ward",
+        dailyRate: 1200,
+        status: "Available",
+      },
+      {
+        unitCode: "GEN-04",
+        label: "General Ward A - Bed 4",
+        category: "Ward Bed",
+        wardType: "General Ward",
+        dailyRate: 1200,
+        status: "Available",
+      },
+      {
+        unitCode: "SEM-01",
+        label: "Semi-Private Wing - Bed 1",
+        category: "Ward Bed",
+        wardType: "Semi-Private",
+        dailyRate: 2500,
+        status: "Occupied",
+        occupantPatientId: inpatient2?._id || null,
+        assignedAt: new Date(Date.now() - 86400000),
+      },
+      {
+        unitCode: "SEM-02",
+        label: "Semi-Private Wing - Bed 2",
+        category: "Ward Bed",
+        wardType: "Semi-Private",
+        dailyRate: 2500,
+        status: "Available",
+      },
+      {
+        unitCode: "ICU-01",
+        label: "Intensive Care Unit - Bed 1",
+        category: "Ward Bed",
+        wardType: "ICU",
+        dailyRate: 5000,
+        status: "Available",
+      },
+      {
+        unitCode: "ICU-02",
+        label: "Intensive Care Unit - Bed 2",
+        category: "Ward Bed",
+        wardType: "ICU",
+        dailyRate: 5000,
+        status: "Available",
+      },
+    ]);
+  }
+
+  // 4. Seed realistic OPD appointments, consultations & auto-calculated bills
   const apptCount = await appointmentModel.countDocuments();
-  if (apptCount === 0 && seededUsers.Patient && seededUsers.Doctor) {
+  if (apptCount === 0 && patientUser && doctorUser) {
     const today = new Date();
     const tomorrow = new Date(today);
     tomorrow.setDate(today.getDate() + 1);
@@ -167,8 +325,6 @@ export const seedDatabase = async () => {
     const tomorrowSlot = formatSlotDate(tomorrow);
     const yesterdaySlot = formatSlotDate(yesterday);
 
-    const patientUser = seededUsers.Patient;
-    const doctorUser = seededUsers.Doctor;
     const docFee = Number(primaryDocProfile.fees ?? primaryDocProfile.fee ?? 600);
     const docClean = primaryDocProfile.toObject();
     delete docClean.password;
@@ -221,6 +377,7 @@ export const seedDatabase = async () => {
       userData: userClean,
       docData: docClean,
       patientUhid: patientUser.uhid,
+      cabinCode: primaryDocProfile.cabinCode,
       amount: grandTotal1,
       date: yesterday.getTime(),
       status: "Billed",
@@ -263,7 +420,7 @@ export const seedDatabase = async () => {
       status: "Paid",
       paymentMode: "UPI",
       paidAt: new Date(),
-      createdBy: seededUsers.Receptionist?._id || seededUsers.Admin?._id,
+      createdBy: receptionUser?._id || adminUser?._id,
     });
 
     // Stage 3: Completed visit awaiting Receptionist Generate Itemized Bill
@@ -276,6 +433,7 @@ export const seedDatabase = async () => {
       userData: userClean,
       docData: docClean,
       patientUhid: patientUser.uhid,
+      cabinCode: primaryDocProfile.cabinCode,
       amount: docFee,
       date: today.getTime() - 3600000,
       status: "Completed",
@@ -314,26 +472,43 @@ export const seedDatabase = async () => {
       ],
     });
 
-    // Stage 2: Checked-In visit awaiting Doctor consultation
-    await appointmentModel.create({
-      patientId: patientUser._id,
-      userId: String(patientUser._id),
-      docId: String(primaryDocProfile._id),
-      slotDate: todaySlot,
-      slotTime: "11:00 AM",
-      userData: userClean,
-      docData: docClean,
-      patientUhid: patientUser.uhid,
-      amount: docFee,
-      date: today.getTime(),
-      status: "Checked-In",
-      checkedIn: true,
-      checkedInAt: new Date(),
-      payment: false,
-      isCompleted: false,
-    });
+    // Stage 2: Checked-In visit under second doctor (Dr Meera Nair / CAB-102)
+    const secondDoc = allDoctors[1];
+    if (secondDoc && inpatient1) {
+      const secClean = secondDoc.toObject();
+      delete secClean.password;
+      delete secClean.slots_booked;
+      await appointmentModel.create({
+        patientId: inpatient1._id,
+        userId: String(inpatient1._id),
+        docId: String(secondDoc._id),
+        slotDate: todaySlot,
+        slotTime: "11:00 AM",
+        userData: {
+          _id: inpatient1._id,
+          name: inpatient1.name,
+          email: inpatient1.email,
+          phone: inpatient1.phone,
+          uhid: inpatient1.uhid,
+          dob: inpatient1.dob,
+          gender: inpatient1.gender,
+          image: inpatient1.image,
+          address: inpatient1.address,
+        },
+        docData: secClean,
+        patientUhid: inpatient1.uhid,
+        cabinCode: secondDoc.cabinCode,
+        amount: Number(secondDoc.fees ?? secondDoc.fee ?? 700),
+        date: today.getTime(),
+        status: "Checked-In",
+        checkedIn: true,
+        checkedInAt: new Date(),
+        payment: false,
+        isCompleted: false,
+      });
+    }
 
-    // Stage 1: Scheduled visit (no bill yet)
+    // Stage 1: Scheduled visit for Rohan Mehta with Dr Aarav Sharma (CAB-101 Available)
     await appointmentModel.create({
       patientId: patientUser._id,
       userId: String(patientUser._id),
@@ -343,6 +518,7 @@ export const seedDatabase = async () => {
       userData: userClean,
       docData: docClean,
       patientUhid: patientUser.uhid,
+      cabinCode: primaryDocProfile.cabinCode,
       amount: docFee,
       date: tomorrow.getTime(),
       status: "Scheduled",
@@ -353,13 +529,13 @@ export const seedDatabase = async () => {
 
     await doctorModel.findByIdAndUpdate(primaryDocProfile._id, {
       slots_booked: {
-        [todaySlot]: ["10:00 AM", "11:00 AM"],
+        [todaySlot]: ["10:00 AM"],
         [tomorrowSlot]: ["04:00 PM"],
       },
     });
   }
 
-  console.log("Seed check complete: default 4-role accounts ready");
+  console.log("Seed check complete: default 4-role accounts & facilities ready");
 };
 
 export default seedDatabase;

@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useState } from "react";
-import { Search, UserPlus, Users } from "lucide-react";
+import { FileText, Pill, Search, UserPlus, Users } from "lucide-react";
 import api from "../../api/axiosClient.js";
 import { AppContext } from "../../context/AppContext.jsx";
 import { toast } from "react-toastify";
@@ -13,8 +13,10 @@ const PatientsWorkspace = () => {
   const { userData } = useContext(AppContext);
   const canRegister =
     userData?.role === "Receptionist" || userData?.role === "Admin";
+  const isDoctor = userData?.role === "Doctor";
 
   const [patients, setPatients] = useState([]);
+  const [historyModal, setHistoryModal] = useState(null);
   const [search, setSearch] = useState("");
   const [bloodGroup, setBloodGroup] = useState("All");
 
@@ -79,6 +81,17 @@ const PatientsWorkspace = () => {
     } catch (err) {
       toast.error(
         err.response?.data?.message || "Patient registration failed"
+      );
+    }
+  };
+
+  const openHistory = async (patientId) => {
+    try {
+      const { data } = await api.get(`/api/patients/${patientId}/history`);
+      if (data.success) setHistoryModal(data);
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || "Failed to fetch patient history"
       );
     }
   };
@@ -227,12 +240,16 @@ const PatientsWorkspace = () => {
               <th className="py-3 px-4">Email</th>
               <th className="py-3 px-4">Blood Group</th>
               <th className="py-3 px-4">Gender</th>
+              {isDoctor && <th className="py-3 px-4">Clinical History</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {patients.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-8 text-center text-slate-500">
+                <td
+                  colSpan={isDoctor ? 7 : 6}
+                  className="py-8 text-center text-slate-500"
+                >
                   No patients found.
                 </td>
               </tr>
@@ -247,12 +264,89 @@ const PatientsWorkspace = () => {
                   <td className="py-3 px-4 text-slate-500">{p.email}</td>
                   <td className="py-3 px-4">{p.bloodGroup || "—"}</td>
                   <td className="py-3 px-4">{p.gender}</td>
+                  {isDoctor && (
+                    <td className="py-3 px-4">
+                      <button
+                        type="button"
+                        onClick={() => openHistory(p._id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-primary text-primary text-xs font-semibold hover:bg-primary/10"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        View History
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))
             )}
           </tbody>
         </table>
       </div>
+
+      {/* Longitudinal Clinical History Modal (Doctor) */}
+      {historyModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3">
+              <div>
+                <h2 className="text-lg font-bold">
+                  Clinical History · {historyModal.patient?.name}
+                </h2>
+                <p className="text-xs font-mono text-slate-500">
+                  {historyModal.patient?.uhid} · {historyModal.patient?.gender}{" "}
+                  · Blood Group: {historyModal.patient?.bloodGroup || "—"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryModal(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                ✕
+              </button>
+            </div>
+
+            {(historyModal.consultations || []).length === 0 ? (
+              <p className="text-sm text-slate-500 py-4 text-center">
+                No past clinical consultations recorded yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {historyModal.consultations.map((c) => (
+                  <div
+                    key={c._id}
+                    className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 space-y-1.5"
+                  >
+                    <div className="flex justify-between text-xs text-slate-500">
+                      <span>{c.doctorName}</span>
+                      <span>{new Date(c.createdAt).toLocaleDateString()}</span>
+                    </div>
+                    <p className="font-bold text-sm">{c.diagnosis}</p>
+                    {c.clinicalNotes && (
+                      <p className="text-xs text-slate-600 dark:text-slate-300">
+                        {c.clinicalNotes}
+                      </p>
+                    )}
+                    {c.medicines?.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {c.medicines.map((m, idx) => (
+                          <span
+                            key={idx}
+                            className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-primary/10 text-primary"
+                          >
+                            <Pill className="w-3 h-3" />
+                            {m.name} ({m.dosage})
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

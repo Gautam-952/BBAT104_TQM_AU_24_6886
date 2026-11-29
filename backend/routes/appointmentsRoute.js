@@ -1,11 +1,13 @@
 import express from "express";
 import {
   listAppointments,
+  listDoctorAppointments,
   listMyAppointments,
   getBookedSlots,
   getAppointmentById,
   createAppointment,
   checkInAppointment,
+  rescheduleAppointment,
   completeAppointment,
   cancelAppointment,
 } from "../controllers/appointmentController.js";
@@ -22,6 +24,11 @@ appointmentsRouter.get(
   "/my",
   authorizeRoles("Patient"),
   listMyAppointments
+);
+appointmentsRouter.get(
+  "/doctor",
+  authorizeRoles("Doctor"),
+  listDoctorAppointments
 );
 appointmentsRouter.get(
   "/",
@@ -47,6 +54,11 @@ appointmentsRouter.put(
   "/:id/check-in",
   authorizeRoles("Admin", "Receptionist"),
   checkInAppointment
+);
+appointmentsRouter.patch(
+  "/:id/reschedule",
+  authorizeRoles("Admin", "Receptionist", "Patient"),
+  rescheduleAppointment
 );
 appointmentsRouter.put(
   "/:id/complete",

@@ -2,6 +2,7 @@ import Bill from "../models/Bill.js";
 import Consultation from "../models/Consultation.js";
 import doctorModel from "../model/doctorModel.js";
 import appointmentModel from "../model/appointmentModel.js";
+import Facility from "../models/Facility.js";
 
 const ALLOWED_PAYMENT_MODES = ["Cash", "UPI", "Card"];
 
@@ -31,7 +32,36 @@ async function computeItemizedBreakdown(appointment, gstRateInput) {
   });
 
   const medicineTotal = medicines.reduce((sum, m) => sum + m.lineTotal, 0);
-  const subtotal = consultationFee + medicineTotal;
+
+  // Check if patient has an allocated inpatient Ward Bed for this visit
+  let bed = null;
+  if (appointment.assignedBedId) {
+    bed = await Facility.findById(appointment.assignedBedId).lean();
+  }
+  if (!bed) {
+    bed = await Facility.findOne({
+      category: "Ward Bed",
+      occupantPatientId: appointment.patientId || appointment.userId,
+      status: "Occupied",
+    }).lean();
+  }
+
+  let bedCode = "";
+  let bedWardType = "";
+  let bedDays = 0;
+  let bedDailyRate = 0;
+  let bedCharges = 0;
+
+  if (bed && Number(bed.dailyRate || 0) > 0) {
+    const assignedAt = bed.assignedAt ? new Date(bed.assignedAt) : new Date();
+    bedDays = Math.max(1, Math.ceil((Date.now() - assignedAt.getTime()) / 86400000));
+    bedDailyRate = Number(bed.dailyRate);
+    bedCharges = bedDays * bedDailyRate;
+    bedCode = bed.unitCode;
+    bedWardType = bed.wardType;
+  }
+
+  const subtotal = consultationFee + medicineTotal + bedCharges;
 
   let gstRate = 0.05;
   if (gstRateInput !== undefined && gstRateInput !== null && gstRateInput !== "") {
@@ -53,6 +83,11 @@ async function computeItemizedBreakdown(appointment, gstRateInput) {
     consultationFee,
     medicines,
     medicineTotal,
+    bedCode,
+    bedWardType,
+    bedDays,
+    bedDailyRate,
+    bedCharges,
     subtotal,
     gstRate,
     gstAmount,
@@ -97,6 +132,11 @@ export const previewBillForAppointment = async (req, res) => {
         consultationFee: breakdown.consultationFee,
         medicines: breakdown.medicines,
         medicineTotal: breakdown.medicineTotal,
+        bedCode: breakdown.bedCode,
+        bedWardType: breakdown.bedWardType,
+        bedDays: breakdown.bedDays,
+        bedDailyRate: breakdown.bedDailyRate,
+        bedCharges: breakdown.bedCharges,
         subtotal: breakdown.subtotal,
         gstRate: breakdown.gstRate,
         gstAmount: breakdown.gstAmount,
@@ -163,6 +203,11 @@ export const generateBillForAppointment = async (req, res) => {
       consultationFee: breakdown.consultationFee,
       medicines: breakdown.medicines,
       medicineTotal: breakdown.medicineTotal,
+      bedCode: breakdown.bedCode,
+      bedWardType: breakdown.bedWardType,
+      bedDays: breakdown.bedDays,
+      bedDailyRate: breakdown.bedDailyRate,
+      bedCharges: breakdown.bedCharges,
       subtotal: breakdown.subtotal,
       gstRate: breakdown.gstRate,
       gstAmount: breakdown.gstAmount,
@@ -348,10 +393,35 @@ export const payBill = async (req, res) => {
     await bill.save();
 
     if (bill.appointmentId) {
-      await appointmentModel.findByIdAndUpdate(bill.appointmentId, {
-        payment: true,
-      });
+      const appt = await appointmentModel.findById(bill.appointmentId);
+      if (appt) {
+        appt.payment = true;
+        if (appt.assignedBedId || appt.admissionStatus === "Admitted") {
+          appt.admissionStatus = "Discharged";
+        }
+        await appt.save();
+      }
     }
+
+    // Automatically discharge / free any Ward Bed occupied by this patient
+    await Facility.updateMany(
+      {
+        category: "Ward Bed",
+        $or: [
+          ...(bill.bedCode ? [{ unitCode: bill.bedCode }] : []),
+          { occupantPatientId: bill.patientId },
+        ],
+        status: "Occupied",
+      },
+      {
+        $set: {
+          status: "Available",
+          occupantPatientId: null,
+          occupantAppointmentId: null,
+          assignedAt: null,
+        },
+      }
+    );
 
     return res.status(200).json({
       success: true,

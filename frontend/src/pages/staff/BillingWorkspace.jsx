@@ -7,7 +7,8 @@ import { toast } from "react-toastify";
 const BillingWorkspace = () => {
   const { userData, currencySymbol } = useContext(AppContext);
   const role = userData?.role;
-  const canProcessBilling = role === "Receptionist" || role === "Admin";
+  const canProcessBilling = role === "Receptionist";
+  const isAdminAudit = role === "Admin";
 
   const [bills, setBills] = useState([]);
   const [completedVisits, setCompletedVisits] = useState([]);
@@ -111,8 +112,8 @@ const BillingWorkspace = () => {
       <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-            {role === "Admin"
-              ? "Admin Billing Overview"
+            {isAdminAudit
+              ? "Admin Read-Only Financial Audit"
               : role === "Receptionist"
               ? "Receptionist Automated Billing Desk"
               : "Patient Itemized Receipts"}
@@ -122,6 +123,8 @@ const BillingWorkspace = () => {
             <span>
               {role === "Patient"
                 ? "My Bills & Receipts"
+                : isAdminAudit
+                ? "Billing & Revenue Audit (Read-Only)"
                 : "Auto-Calculated Itemized Billing"}
             </span>
           </h1>
@@ -263,6 +266,13 @@ const BillingWorkspace = () => {
                       Doctor Fee: {currencySymbol}
                       {b.consultationFee ?? 0}
                     </p>
+                    {b.bedCharges > 0 && (
+                      <p>
+                        Bed ({b.bedCode} · {b.bedDays}d × {currencySymbol}
+                        {b.bedDailyRate}): {currencySymbol}
+                        {b.bedCharges}
+                      </p>
+                    )}
                     {b.medicines?.length > 0 && (
                       <p>
                         Medicines ({b.medicines.length}): {currencySymbol}
@@ -325,7 +335,9 @@ const BillingWorkspace = () => {
                         </div>
                       ) : (
                         <span className="text-xs text-slate-500 dark:text-slate-400">
-                          Pay at Reception Desk
+                          {isAdminAudit
+                            ? "Awaiting Reception Settlement"
+                            : "Pay at Reception Desk"}
                         </span>
                       )
                     ) : (
@@ -402,6 +414,20 @@ const BillingWorkspace = () => {
                   ))
                 )}
               </div>
+
+              {previewData.bedCharges > 0 && (
+                <div className="flex justify-between py-1 border-t border-slate-100 dark:border-slate-800">
+                  <span>
+                    Ward Bed ({previewData.bedCode} · {previewData.bedWardType} ·{" "}
+                    {previewData.bedDays}d × {currencySymbol}
+                    {previewData.bedDailyRate})
+                  </span>
+                  <span className="font-semibold">
+                    {currencySymbol}
+                    {previewData.bedCharges}
+                  </span>
+                </div>
+              )}
 
               <div className="flex justify-between py-1 border-t border-slate-200 dark:border-slate-700">
                 <span>Subtotal</span>

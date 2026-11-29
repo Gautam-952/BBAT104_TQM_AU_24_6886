@@ -1,6 +1,7 @@
 import Consultation, { MEDICINE_CATALOG } from "../models/Consultation.js";
 import User from "../models/User.js";
 import appointmentModel from "../model/appointmentModel.js";
+import Facility from "../models/Facility.js";
 
 function normalizeMedicines(medicinesInput) {
   if (!Array.isArray(medicinesInput)) return [];
@@ -37,6 +38,8 @@ export const createConsultation = async (req, res) => {
       clinicalNotes,
       medicines,
       prescriptions,
+      admissionRecommended,
+      recommendedWard,
       followUpDate,
     } = req.body || {};
 
@@ -88,6 +91,10 @@ export const createConsultation = async (req, res) => {
     }
 
     const structuredMeds = normalizeMedicines(medicines || prescriptions || []);
+    const needsAdmission = Boolean(admissionRecommended);
+    const cleanWard = needsAdmission
+      ? recommendedWard || "General Ward"
+      : null;
 
     const consultation = await Consultation.create({
       appointmentId: appt._id,
@@ -101,16 +108,43 @@ export const createConsultation = async (req, res) => {
       diagnosis: String(diagnosis).trim(),
       clinicalNotes: clinicalNotes || "",
       medicines: structuredMeds,
+      admissionRecommended: needsAdmission,
+      recommendedWard: cleanWard,
       followUpDate: followUpDate || "",
     });
 
     appt.status = "Completed";
     appt.isCompleted = true;
+    if (needsAdmission) {
+      appt.admissionStatus = "Pending Bed Allocation";
+    }
     await appt.save();
+
+    // Automatically free the Doctor Cabin back to Available
+    await Facility.updateMany(
+      {
+        category: "Doctor Cabin",
+        $or: [
+          { assignedDoctorId: appt.docId },
+          { occupantAppointmentId: appt._id },
+        ],
+        status: "Occupied",
+      },
+      {
+        $set: {
+          status: "Available",
+          occupantPatientId: null,
+          occupantAppointmentId: null,
+          assignedAt: null,
+        },
+      }
+    );
 
     return res.status(201).json({
       success: true,
-      message: "Consultation saved & appointment marked Completed",
+      message: needsAdmission
+        ? "Consultation saved, Cabin released & Bed Allocation requested"
+        : "Consultation saved, Cabin released & appointment marked Completed",
       consultation,
       appointment: appt,
     });

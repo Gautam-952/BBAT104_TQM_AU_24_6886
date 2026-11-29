@@ -3,6 +3,7 @@ import doctorModel from "../model/doctorModel.js";
 import User from "../models/User.js";
 import Consultation from "../models/Consultation.js";
 import Bill from "../models/Bill.js";
+import Facility from "../models/Facility.js";
 
 function parseSlotDate(slotDate) {
   if (!slotDate) return null;
@@ -145,20 +146,73 @@ export const listMyAppointments = async (req, res) => {
 };
 
 /**
+ * GET /api/appointments/doctor (Doctor only)
+ * Strictly isolated to req.user.doctorProfileId; rejects attempts to query another doctor (403).
+ */
+export const listDoctorAppointments = async (req, res) => {
+  try {
+    const requestedDoc = req.query.doctorId || req.query.docId;
+    const ownDocId = String(req.user.doctorProfileId || req.user.doctorId || "");
+    if (requestedDoc && String(requestedDoc) !== ownDocId) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden: Doctors cannot view another doctor's appointments",
+      });
+    }
+
+    const { status, search } = req.query;
+    const filter = { docId: ownDocId };
+    if (status && status !== "All") {
+      filter.status = status;
+    }
+
+    let appointments = await appointmentModel
+      .find(filter)
+      .sort({ date: -1, createdAt: -1 })
+      .lean();
+
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      appointments = appointments.filter(
+        (item) =>
+          (item.userData?.name || "").toLowerCase().includes(q) ||
+          (item.patientUhid || item.userData?.uhid || "")
+            .toLowerCase()
+            .includes(q) ||
+          (item.slotDate || "").toLowerCase().includes(q)
+      );
+    }
+
+    return res.status(200).json({ success: true, appointments });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
  * GET /api/appointments
  * Role-scoped listing with Q03 multi-criteria search filters.
  */
 export const listAppointments = async (req, res) => {
   try {
-    const { status, docId, slotDate, search } = req.query;
+    const { status, docId, doctorId, slotDate, search } = req.query;
     const filter = {};
 
     if (req.user.role === "Patient") {
       filter.$or = [{ patientId: req.user._id }, { userId: req.user.id }];
     } else if (req.user.role === "Doctor") {
-      filter.docId = String(req.user.doctorId || "");
-    } else if (docId) {
-      filter.docId = docId;
+      const requested = doctorId || docId;
+      const ownDocId = String(req.user.doctorProfileId || req.user.doctorId || "");
+      if (requested && String(requested) !== ownDocId) {
+        return res.status(403).json({
+          success: false,
+          message:
+            "Forbidden: Doctors cannot view another doctor's appointments",
+        });
+      }
+      filter.docId = ownDocId;
+    } else if (docId || doctorId) {
+      filter.docId = docId || doctorId;
     }
 
     if (slotDate) {
@@ -314,10 +368,17 @@ export const createAppointment = async (req, res) => {
     slotsBooked[slotDate] = [...slotList, slotTime];
 
     const doctorFee = Number(docData.fees ?? docData.fee ?? 0);
+    const assignedCabin = await Facility.findOne({
+      category: "Doctor Cabin",
+      assignedDoctorId: docData._id,
+    }).lean();
+    const cabinCode = assignedCabin?.unitCode || docData.cabinCode || "";
+
     const cleanDoc = docData.toObject();
     delete cleanDoc.slots_booked;
     cleanDoc.fees = doctorFee;
     cleanDoc.fee = doctorFee;
+    cleanDoc.cabinCode = cabinCode;
 
     const cleanPatient = patientUser.toObject();
     delete cleanPatient.password;
@@ -331,6 +392,7 @@ export const createAppointment = async (req, res) => {
       userData: cleanPatient,
       docData: cleanDoc,
       patientUhid: patientUser.uhid || "",
+      cabinCode,
       amount: doctorFee,
       date: Date.now(),
       status: "Scheduled",
@@ -368,6 +430,34 @@ export const checkInAppointment = async (req, res) => {
       });
     }
 
+    // Automatically occupy the Doctor's assigned Cabin (Poka-Yoke conflict guard)
+    const cabin = await Facility.findOne({
+      category: "Doctor Cabin",
+      assignedDoctorId: appt.docId,
+    });
+
+    if (cabin) {
+      if (cabin.status === "Occupied") {
+        return res.status(409).json({
+          success: false,
+          message: `Poka-Yoke Cabin Conflict: Doctor Cabin ${cabin.unitCode} is currently occupied by another patient`,
+        });
+      }
+      if (cabin.status === "Maintenance") {
+        return res.status(409).json({
+          success: false,
+          message: `Doctor Cabin ${cabin.unitCode} is currently under Maintenance`,
+        });
+      }
+
+      cabin.status = "Occupied";
+      cabin.occupantPatientId = appt.patientId || appt.userId;
+      cabin.occupantAppointmentId = appt._id;
+      cabin.assignedAt = new Date();
+      await cabin.save();
+      appt.cabinCode = cabin.unitCode;
+    }
+
     appt.status = "Checked-In";
     appt.checkedIn = true;
     appt.checkedInAt = new Date();
@@ -375,7 +465,94 @@ export const checkInAppointment = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: "Patient checked in (Status: Checked-In)",
+      message: cabin
+        ? `Patient checked in — Cabin ${cabin.unitCode} is now Occupied`
+        : "Patient checked in (Status: Checked-In)",
+      appointment: appt,
+      cabin: cabin || null,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * PATCH /api/appointments/:id/reschedule (Receptionist, Admin, Patient for own Scheduled)
+ */
+export const rescheduleAppointment = async (req, res) => {
+  try {
+    const { slotDate, slotTime } = req.body || {};
+    if (!slotDate || !slotTime) {
+      return res.status(400).json({
+        success: false,
+        message: "New slotDate and slotTime are required",
+      });
+    }
+    if (isPastSlotDate(slotDate)) {
+      return res.status(400).json({
+        success: false,
+        message: "Poka-Yoke Date Error: Cannot reschedule to a past date",
+      });
+    }
+
+    const appt = await appointmentModel.findById(req.params.id);
+    if (!appt) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Appointment not found" });
+    }
+    if (
+      req.user.role === "Patient" &&
+      String(appt.patientId || appt.userId) !== req.user.id
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden: Cannot reschedule another patient's appointment",
+      });
+    }
+    if (appt.status !== "Scheduled") {
+      return res.status(400).json({
+        success: false,
+        message: `Only 'Scheduled' appointments can be rescheduled (current: '${appt.status}')`,
+      });
+    }
+
+    const conflict = await appointmentModel.findOne({
+      _id: { $ne: appt._id },
+      docId: String(appt.docId),
+      slotDate: String(slotDate),
+      slotTime: String(slotTime),
+      status: { $ne: "Cancelled" },
+      cancelled: false,
+    });
+    if (conflict) {
+      return res.status(409).json({
+        success: false,
+        message: `Poka-Yoke Slot Conflict: Doctor already has an active appointment on ${slotDate.replace(/_/g, "/")} at ${slotTime}`,
+      });
+    }
+
+    const docData = await doctorModel.findById(appt.docId);
+    if (docData) {
+      const slotsBooked = { ...(docData.slots_booked || {}) };
+      if (slotsBooked[appt.slotDate]) {
+        slotsBooked[appt.slotDate] = slotsBooked[appt.slotDate].filter(
+          (t) => t !== appt.slotTime
+        );
+      }
+      slotsBooked[slotDate] = [...(slotsBooked[slotDate] || []), slotTime];
+      await doctorModel.findByIdAndUpdate(appt.docId, {
+        slots_booked: slotsBooked,
+      });
+    }
+
+    appt.slotDate = String(slotDate);
+    appt.slotTime = String(slotTime);
+    await appt.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Appointment rescheduled successfully",
       appointment: appt,
     });
   } catch (error) {

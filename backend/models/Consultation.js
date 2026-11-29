@@ -74,6 +74,12 @@ const consultationSchema = new mongoose.Schema({
   clinicalNotes: { type: String, default: "" },
   medicines: { type: [medicineItemSchema], default: [] },
   medicineSubtotal: { type: Number, default: 0, min: 0 },
+  admissionRecommended: { type: Boolean, default: false },
+  recommendedWard: {
+    type: String,
+    enum: ["General Ward", "Semi-Private", "ICU", null],
+    default: null,
+  },
   followUpDate: { type: String, default: "" },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },

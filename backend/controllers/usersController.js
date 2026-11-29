@@ -2,6 +2,8 @@ import validator from "validator";
 import User from "../models/User.js";
 import doctorModel from "../model/doctorModel.js";
 import appointmentModel from "../model/appointmentModel.js";
+import Consultation from "../models/Consultation.js";
+import Facility from "../models/Facility.js";
 import { sanitizeUser } from "./authController.js";
 import {
   isValidName,
@@ -36,6 +38,51 @@ export const listUsers = async (req, res) => {
   }
 };
 
+async function assignUniqueDoctorCabin(docProfile, requestedCabinCode) {
+  let code = requestedCabinCode
+    ? String(requestedCabinCode).trim().toUpperCase()
+    : "";
+
+  if (code) {
+    const existing = await Facility.findOne({ unitCode: code });
+    if (existing) {
+      if (
+        existing.category === "Doctor Cabin" &&
+        !existing.assignedDoctorId
+      ) {
+        existing.assignedDoctorId = docProfile._id;
+        await existing.save();
+        docProfile.cabinCode = code;
+        await docProfile.save();
+        return code;
+      }
+      const err = new Error(`Cabin ${code} is already assigned or in use`);
+      err.statusCode = 409;
+      throw err;
+    }
+  } else {
+    let seq = 101;
+    while (await Facility.exists({ unitCode: `CAB-${seq}` })) {
+      seq++;
+    }
+    code = `CAB-${seq}`;
+  }
+
+  await Facility.create({
+    unitCode: code,
+    label: `${docProfile.speciality || "OPD"} Cabin`,
+    category: "Doctor Cabin",
+    wardType: "OPD",
+    dailyRate: 0,
+    status: "Available",
+    assignedDoctorId: docProfile._id,
+  });
+
+  docProfile.cabinCode = code;
+  await docProfile.save();
+  return code;
+}
+
 /**
  * POST /api/users (Admin only)
  */
@@ -51,6 +98,7 @@ export const createUserByAdmin = async (req, res) => {
       degree,
       experience,
       fee,
+      cabinCode,
       about,
       address,
       gender,
@@ -142,6 +190,9 @@ export const createUserByAdmin = async (req, res) => {
           slots_booked: {},
         });
       }
+      if (!doc.cabinCode) {
+        await assignUniqueDoctorCabin(doc, cabinCode);
+      }
       linkedDoctorId = doc._id;
     }
 
@@ -177,7 +228,9 @@ export const createUserByAdmin = async (req, res) => {
         message: "Duplicate email or phone detected",
       });
     }
-    return res.status(500).json({ success: false, message: error.message });
+    return res
+      .status(error.statusCode || 500)
+      .json({ success: false, message: error.message });
   }
 };
 
@@ -327,6 +380,20 @@ export const getPatientById = async (req, res) => {
       });
     }
 
+    if (req.user.role === "Doctor") {
+      const hasRelation = await appointmentModel.exists({
+        docId: String(req.user.doctorProfileId || req.user.doctorId || ""),
+        $or: [{ patientId: id }, { userId: id }],
+      });
+      if (!hasRelation) {
+        return res.status(403).json({
+          success: false,
+          message:
+            "Forbidden: Doctor can only view records for own assigned patients",
+        });
+      }
+    }
+
     const patient = await User.findOne({ _id: id, role: "Patient" }).select(
       "-password"
     );
@@ -336,6 +403,55 @@ export const getPatientById = async (req, res) => {
         .json({ success: false, message: "Patient not found" });
     }
     return res.status(200).json({ success: true, patient });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * GET /api/patients/:id/history (Doctor only, for own assigned patients)
+ */
+export const getPatientClinicalHistory = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const docId = String(req.user.doctorProfileId || req.user.doctorId || "");
+
+    const hasRelation = await appointmentModel.exists({
+      docId,
+      $or: [{ patientId: id }, { userId: id }],
+    });
+    if (!hasRelation) {
+      return res.status(403).json({
+        success: false,
+        message:
+          "Forbidden: You can only view clinical history for patients who have an appointment with you",
+      });
+    }
+
+    const [patient, consultations, appointments] = await Promise.all([
+      User.findOne({ _id: id, role: "Patient" }).select("-password").lean(),
+      Consultation.find({ patientId: id }).sort({ createdAt: -1 }).lean(),
+      appointmentModel
+        .find({
+          docId,
+          $or: [{ patientId: id }, { userId: id }],
+        })
+        .sort({ date: -1 })
+        .lean(),
+    ]);
+
+    if (!patient) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Patient not found" });
+    }
+
+    return res.status(200).json({
+      success: true,
+      patient,
+      consultations,
+      appointments,
+    });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }

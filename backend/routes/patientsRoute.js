@@ -2,6 +2,7 @@ import express from "express";
 import {
   listPatients,
   getPatientById,
+  getPatientClinicalHistory,
   registerPatientByStaff,
 } from "../controllers/usersController.js";
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
@@ -13,6 +14,12 @@ patientsRouter.get(
   authenticate,
   authorizeRoles("Admin", "Receptionist", "Doctor"),
   listPatients
+);
+patientsRouter.get(
+  "/:id/history",
+  authenticate,
+  authorizeRoles("Doctor"),
+  getPatientClinicalHistory
 );
 patientsRouter.get(
   "/:id",

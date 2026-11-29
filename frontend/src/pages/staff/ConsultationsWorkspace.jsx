@@ -56,6 +56,7 @@ const ConsultationsWorkspace = () => {
   const [searchParams] = useSearchParams();
 
   const [consultations, setConsultations] = useState([]);
+  const [doctorQueue, setDoctorQueue] = useState([]);
   const [checkedInAppointments, setCheckedInAppointments] = useState([]);
   const [catalog, setCatalog] = useState(DEFAULT_CATALOG);
   const [search, setSearch] = useState("");
@@ -68,6 +69,8 @@ const ConsultationsWorkspace = () => {
   const [diagnosis, setDiagnosis] = useState("");
   const [clinicalNotes, setClinicalNotes] = useState("");
   const [medicines, setMedicines] = useState([]);
+  const [admissionRecommended, setAdmissionRecommended] = useState(false);
+  const [recommendedWard, setRecommendedWard] = useState("General Ward");
 
   // Custom medicine inputs
   const [medName, setMedName] = useState("");
@@ -88,11 +91,14 @@ const ConsultationsWorkspace = () => {
 
       if (isDoctor) {
         const [apptRes, catRes] = await Promise.all([
-          api.get("/api/appointments", { params: { status: "Checked-In" } }),
+          api.get("/api/appointments/doctor"),
           api.get("/api/consultations/catalog"),
         ]);
         if (apptRes.data.success) {
-          setCheckedInAppointments(apptRes.data.appointments);
+          setDoctorQueue(apptRes.data.appointments);
+          setCheckedInAppointments(
+            apptRes.data.appointments.filter((a) => a.status === "Checked-In")
+          );
         }
         if (catRes.data.success && catRes.data.catalog?.length) {
           setCatalog(catRes.data.catalog);
@@ -170,6 +176,8 @@ const ConsultationsWorkspace = () => {
         diagnosis,
         clinicalNotes,
         medicines,
+        admissionRecommended,
+        recommendedWard: admissionRecommended ? recommendedWard : null,
       });
       if (data.success) {
         toast.success(data.message);
@@ -178,6 +186,7 @@ const ConsultationsWorkspace = () => {
         setDiagnosis("");
         setClinicalNotes("");
         setMedicines([]);
+        setAdmissionRecommended(false);
         loadData();
       }
     } catch (err) {
@@ -213,10 +222,56 @@ const ConsultationsWorkspace = () => {
       </div>
 
       {isDoctor && (
-        <form
-          onSubmit={handleSave}
-          className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-4"
-        >
+        <>
+          {/* Live Doctor OPD Queue */}
+          <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
+            <h2 className="font-semibold text-sm uppercase tracking-wider text-slate-500">
+              My OPD Queue ({doctorQueue.length} Total · {checkedInAppointments.length} Ready for Consultation)
+            </h2>
+            {doctorQueue.length === 0 ? (
+              <p className="text-xs text-slate-500">No appointments in your OPD queue.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {doctorQueue.slice(0, 6).map((a) => (
+                  <div
+                    key={a._id}
+                    className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                      appointmentId === a._id
+                        ? "border-primary bg-primary/5"
+                        : "border-slate-200 dark:border-slate-700"
+                    }`}
+                  >
+                    <div>
+                      <p className="font-semibold text-sm">
+                        {a.userData?.name}{" "}
+                        <span className="font-mono text-[11px] text-slate-400">
+                          {a.patientUhid}
+                        </span>
+                      </p>
+                      <p className="text-slate-500">
+                        {a.slotDate?.replace(/_/g, "/")} · {a.slotTime} ·{" "}
+                        <strong>{a.status}</strong>
+                      </p>
+                    </div>
+                    {a.status === "Checked-In" && (
+                      <button
+                        type="button"
+                        onClick={() => setAppointmentId(a._id)}
+                        className="px-2.5 py-1 rounded bg-primary text-white font-semibold shrink-0"
+                      >
+                        Consult
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <form
+            onSubmit={handleSave}
+            className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-4"
+          >
           <div className="flex items-center justify-between flex-wrap gap-2">
             <h2 className="font-semibold flex items-center gap-2">
               <FilePlus2 className="w-5 h-5 text-primary" />
@@ -279,6 +334,29 @@ const ConsultationsWorkspace = () => {
               placeholder="Observations, vitals, follow-up advice..."
               className="w-full mt-1 p-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
             />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+            <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={admissionRecommended}
+                onChange={(e) => setAdmissionRecommended(e.target.checked)}
+                className="accent-primary"
+              />
+              <span>Recommend Inpatient Admission (Ward Bed Allocation)</span>
+            </label>
+            {admissionRecommended && (
+              <select
+                value={recommendedWard}
+                onChange={(e) => setRecommendedWard(e.target.value)}
+                className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+              >
+                <option value="General Ward">General Ward (₹1,200/day)</option>
+                <option value="Semi-Private">Semi-Private (₹2,500/day)</option>
+                <option value="ICU">ICU (₹5,000/day)</option>
+              </select>
+            )}
           </div>
 
           {/* Preset Medicine Catalog */}
@@ -422,6 +500,7 @@ const ConsultationsWorkspace = () => {
             <span>Complete Consultation & Send to Billing</span>
           </button>
         </form>
+        </>
       )}
 
       {/* Consultations List */}

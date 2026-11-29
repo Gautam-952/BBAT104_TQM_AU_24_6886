@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { UserPlus, Users, Search, Trash2 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { UserPlus, Users, Search, Trash2, Stethoscope } from "lucide-react";
 import api from "../../api/axiosClient.js";
 import { toast } from "react-toastify";
 import {
@@ -9,6 +10,7 @@ import {
 } from "../../utils/validators.js";
 
 const UsersManagement = () => {
+  const navigate = useNavigate();
   const [users, setUsers] = useState([]);
   const [roleFilter, setRoleFilter] = useState("All");
   const [search, setSearch] = useState("");
@@ -43,7 +45,7 @@ const UsersManagement = () => {
   const handleCreate = async (e) => {
     e.preventDefault();
     const nErr = validateName(name);
-    const pErr = validatePhone(phone, { required: false });
+    const pErr = validatePhone(phone, { required: true });
     setNameError(nErr);
     setPhoneError(pErr);
     if (nErr || pErr) {
@@ -55,7 +57,7 @@ const UsersManagement = () => {
       const { data } = await api.post("/api/users", {
         name: name.trim(),
         email,
-        phone: phone.trim() ? normalizePhone(phone) : "",
+        phone: normalizePhone(phone),
         password,
         role,
         ...(role === "Doctor" ? { speciality } : {}),
@@ -122,6 +124,14 @@ const UsersManagement = () => {
             <option value="Receptionist">Receptionist</option>
             <option value="Patient">Patient</option>
           </select>
+          <button
+            type="button"
+            onClick={() => navigate("/admin/doctors")}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg border border-primary text-primary font-medium hover:bg-primary/10"
+          >
+            <Stethoscope className="w-4 h-4" />
+            Doctor Availability
+          </button>
         </div>
       </div>
 
@@ -166,11 +176,12 @@ const UsersManagement = () => {
           <div>
             <input
               type="tel"
-              placeholder="10-Digit Mobile"
+              placeholder="10-Digit Mobile *"
               value={phone}
+              required
               onChange={(e) => {
                 setPhone(e.target.value);
-                setPhoneError(validatePhone(e.target.value, { required: false }));
+                setPhoneError(validatePhone(e.target.value, { required: true }));
               }}
               className={`w-full p-2 text-sm rounded-lg border bg-white dark:bg-slate-800 ${
                 phoneError

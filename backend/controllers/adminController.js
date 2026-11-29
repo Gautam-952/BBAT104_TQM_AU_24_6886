@@ -3,6 +3,7 @@ import { v2 as cloudinary } from "cloudinary";
 import doctorModel from "../model/doctorModel.js";
 import appointmentModel from "../model/appointmentModel.js";
 import userModel from "../model/userModel.js";
+import Facility from "../models/Facility.js";
 import { login as authLogin } from "./authController.js";
 import {
   isValidName,
@@ -100,6 +101,12 @@ const addDoctor = async (req, res) => {
     const parsedAddress =
       typeof address === "string" ? JSON.parse(address) : address;
 
+    let seq = 101;
+    while (await Facility.exists({ unitCode: `CAB-${seq}` })) {
+      seq++;
+    }
+    const autoCabinCode = `CAB-${seq}`;
+
     const newDoctor = await doctorModel.create({
       name: cleanName,
       email: cleanEmail,
@@ -111,8 +118,19 @@ const addDoctor = async (req, res) => {
       about,
       fee: Number(fee),
       fees: Number(fee),
+      cabinCode: autoCabinCode,
       address: parsedAddress,
       date: Date.now(),
+    });
+
+    await Facility.create({
+      unitCode: autoCabinCode,
+      label: `${speciality} OPD Cabin`,
+      category: "Doctor Cabin",
+      wardType: "OPD",
+      dailyRate: 0,
+      status: "Available",
+      assignedDoctorId: newDoctor._id,
     });
 
     await userModel.create({

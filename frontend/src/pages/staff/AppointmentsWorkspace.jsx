@@ -59,6 +59,13 @@ const AppointmentsWorkspace = () => {
   const [gstPercent, setGstPercent] = useState(5);
   const [generating, setGenerating] = useState(false);
 
+  // Reschedule Modal
+  const [rescheduleTarget, setRescheduleTarget] = useState(null);
+  const [reschedDate, setReschedDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [reschedTime, setReschedTime] = useState("10:00 AM");
+
   const loadData = async () => {
     try {
       const { data } = await api.get("/api/appointments", {
@@ -126,6 +133,27 @@ const AppointmentsWorkspace = () => {
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Cancel failed");
+    }
+  };
+
+  const handleRescheduleSubmit = async (e) => {
+    e.preventDefault();
+    if (!rescheduleTarget) return;
+    try {
+      const { data } = await api.patch(
+        `/api/appointments/${rescheduleTarget._id}/reschedule`,
+        {
+          slotDate: toSlotDate(reschedDate),
+          slotTime: reschedTime,
+        }
+      );
+      if (data.success) {
+        toast.success(data.message);
+        setRescheduleTarget(null);
+        loadData();
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Reschedule failed");
     }
   };
 
@@ -315,7 +343,17 @@ const AppointmentsWorkspace = () => {
                       <p className="font-medium">{a.docData?.name}</p>
                       <p className="text-xs text-slate-400">
                         {a.docData?.speciality}
+                        {(a.cabinCode || a.docData?.cabinCode) && (
+                          <span className="ml-1 font-mono text-primary">
+                            · {a.cabinCode || a.docData?.cabinCode}
+                          </span>
+                        )}
                       </p>
+                      {a.assignedBedCode && (
+                        <p className="text-[11px] font-mono text-amber-600 dark:text-amber-300">
+                          Bed: {a.assignedBedCode} ({a.admissionStatus})
+                        </p>
+                      )}
                     </td>
                     <td className="py-3 px-4">
                       {a.slotDate?.replace(/_/g, "/")} · {a.slotTime}
@@ -336,14 +374,23 @@ const AppointmentsWorkspace = () => {
                     <td className="py-3 px-4">
                       <div className="flex flex-wrap gap-1.5">
                         {canBookForPatient && st === "Scheduled" && (
-                          <button
-                            type="button"
-                            onClick={() => handleCheckIn(a._id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500 text-white text-xs font-medium hover:opacity-90"
-                          >
-                            <UserCheck className="w-3.5 h-3.5" />
-                            Check-In Patient
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleCheckIn(a._id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500 text-white text-xs font-medium hover:opacity-90"
+                            >
+                              <UserCheck className="w-3.5 h-3.5" />
+                              Check-In Patient
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setRescheduleTarget(a)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-xs font-medium hover:border-primary"
+                            >
+                              Reschedule
+                            </button>
+                          </>
                         )}
                         {canBookForPatient && st === "Completed" && (
                           <button
@@ -448,8 +495,22 @@ const AppointmentsWorkspace = () => {
                 )}
               </div>
 
+              {previewData.bedCharges > 0 && (
+                <div className="flex justify-between py-1 border-t border-slate-100 dark:border-slate-800">
+                  <span>
+                    Ward Bed ({previewData.bedCode} · {previewData.bedWardType} ·{" "}
+                    {previewData.bedDays}d × {currencySymbol}
+                    {previewData.bedDailyRate})
+                  </span>
+                  <span className="font-semibold">
+                    {currencySymbol}
+                    {previewData.bedCharges}
+                  </span>
+                </div>
+              )}
+
               <div className="flex justify-between py-1 border-t border-slate-200 dark:border-slate-700">
-                <span>Subtotal (Doctor Fee + Medicines)</span>
+                <span>Subtotal (Doctor Fee + Medicines + Bed)</span>
                 <span className="font-semibold">
                   {currencySymbol}
                   {previewData.subtotal}
@@ -505,6 +566,59 @@ const AppointmentsWorkspace = () => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Reschedule Modal */}
+      {rescheduleTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleRescheduleSubmit}
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 space-y-4 shadow-2xl"
+          >
+            <h2 className="text-lg font-bold">
+              Reschedule · {rescheduleTarget.userData?.name}
+            </h2>
+            <div>
+              <label className="text-xs font-medium">New Date</label>
+              <input
+                type="date"
+                value={reschedDate}
+                onChange={(e) => setReschedDate(e.target.value)}
+                required
+                className="w-full mt-1 p-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium">New Slot</label>
+              <select
+                value={reschedTime}
+                onChange={(e) => setReschedTime(e.target.value)}
+                className="w-full mt-1 p-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              >
+                {TIME_SLOTS.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRescheduleTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium"
+              >
+                Save Slot
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

@@ -34,6 +34,18 @@ const appointmentSchema = new mongoose.Schema(
     payment: { type: Boolean, default: false },
     isCompleted: { type: Boolean, default: false },
     notes: { type: String, default: "" },
+    cabinCode: { type: String, default: "" },
+    admissionStatus: {
+      type: String,
+      enum: ["None", "Pending Bed Allocation", "Admitted", "Discharged"],
+      default: "None",
+    },
+    assignedBedId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Facility",
+      default: null,
+    },
+    assignedBedCode: { type: String, default: "" },
     createdAt: { type: Date, default: Date.now },
   },
   { minimize: false }
