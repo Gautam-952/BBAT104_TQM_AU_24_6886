@@ -25,8 +25,15 @@ const doctorList = async (req, res) => {
   try {
     const { search, speciality, available } = req.query;
     const filter = {};
-    if (speciality && speciality !== "All") {
-      filter.speciality = speciality;
+    if (
+      speciality &&
+      speciality.trim().toLowerCase() !== "all" &&
+      speciality.trim().toLowerCase() !== "all specialties"
+    ) {
+      const escaped = speciality
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      filter.speciality = new RegExp(`^${escaped}$`, "i");
     }
     if (available === "true") filter.available = true;
     if (available === "false") filter.available = false;
@@ -34,7 +41,15 @@ const doctorList = async (req, res) => {
     let doctors = await doctorModel
       .find(filter)
       .select(["-password", "-email"])
+      .sort({ date: -1, _id: -1 })
       .lean();
+
+    doctors = doctors.map((d) => ({
+      ...d,
+      available: d.available !== false,
+      fees: d.fees ?? d.fee ?? 600,
+      fee: d.fee ?? d.fees ?? 600,
+    }));
 
     if (search && search.trim()) {
       const q = search.trim().toLowerCase();
@@ -42,7 +57,8 @@ const doctorList = async (req, res) => {
         (d) =>
           (d.name || "").toLowerCase().includes(q) ||
           (d.speciality || "").toLowerCase().includes(q) ||
-          (d.degree || "").toLowerCase().includes(q)
+          (d.degree || "").toLowerCase().includes(q) ||
+          (d.cabinCode || "").toLowerCase().includes(q)
       );
     }
 

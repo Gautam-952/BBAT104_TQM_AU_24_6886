@@ -20,9 +20,24 @@ const Appointments = () => {
   const [slotIndex, setSlotIndex] = useState(0);
   const [slotTime, setSlotTime] = useState("");
 
-  const fetchDocInfo = () => {
+  const fetchDocInfo = async () => {
     const doctorInfo = doctors.find((doc) => doc._id === docId);
-    setDocInfo(doctorInfo || null);
+    if (doctorInfo) {
+      setDocInfo(doctorInfo);
+      return;
+    }
+    if (docId) {
+      try {
+        const { data } = await api.get(`/api/doctors/${docId}`);
+        if (data.success && data.doctor) {
+          setDocInfo(data.doctor);
+          return;
+        }
+      } catch {
+        // leave null
+      }
+    }
+    setDocInfo(null);
   };
 
   const fetchLiveBookedSlots = async () => {
@@ -125,6 +140,10 @@ const Appointments = () => {
       setIsBooking(false);
     }
   };
+
+  useEffect(() => {
+    getDoctorsData();
+  }, [getDoctorsData]);
 
   useEffect(() => {
     fetchDocInfo();

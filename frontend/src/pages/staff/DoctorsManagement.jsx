@@ -6,12 +6,14 @@ import { toast } from "react-toastify";
 import { validateName } from "../../utils/validators.js";
 
 const SPECIALITIES = [
-  "General physician",
+  "General Physician",
   "Gynecologist",
   "Dermatologist",
   "Pediatricians",
   "Neurologist",
   "Gastroenterologist",
+  "Cardiologist",
+  "Orthopedist",
 ];
 
 const DoctorsManagement = () => {
@@ -24,7 +26,7 @@ const DoctorsManagement = () => {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [speciality, setSpeciality] = useState("General physician");
+  const [speciality, setSpeciality] = useState("General Physician");
   const [degree, setDegree] = useState("MBBS, MD");
   const [experience, setExperience] = useState("5 Years");
   const [fee, setFee] = useState("600");
@@ -104,7 +106,11 @@ const DoctorsManagement = () => {
   };
 
   const filtered = doctors.filter((d) => {
-    if (specialityFilter !== "All" && d.speciality !== specialityFilter)
+    if (
+      specialityFilter !== "All" &&
+      (d.speciality || "").trim().toLowerCase() !==
+        specialityFilter.trim().toLowerCase()
+    )
       return false;
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -284,7 +290,8 @@ const DoctorsManagement = () => {
               </p>
               <p className="text-xs font-medium text-primary">
                 Fee: {currencySymbol}
-                {doc.fee} · {doc.experience}
+                {doc.fees ?? doc.fee} · {doc.cabinCode || "Auto Cabin"} ·{" "}
+                {doc.experience}
               </p>
               <button
                 type="button"

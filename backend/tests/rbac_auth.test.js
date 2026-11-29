@@ -622,4 +622,63 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
       .send({ theme: "#ff0000" });
     assert.equal(badHexTheme.status, 400);
   });
+
+  it("exposes newly Admin-created Doctors with Cabin to Patient GET /api/doctors and enables immediate booking", async () => {
+    // 1. Admin creates a new Doctor via POST /api/doctors with assigned Doctor Cabin CAB-110
+    const addDocRes = await request(app)
+      .post("/api/doctors")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        name: "Dr Siddharth Sen",
+        email: "siddharth.sen@hms.com",
+        password: "doctor123",
+        speciality: "Cardiologist",
+        fee: 850,
+        cabinCode: "CAB-110",
+      });
+    assert.equal(addDocRes.status, 201);
+    const createdDoc = addDocRes.body.doctor;
+    assert.ok(createdDoc?._id);
+    assert.equal(createdDoc.available, true);
+    assert.equal(createdDoc.cabinCode, "CAB-110");
+    assert.equal(createdDoc.fees, 850);
+
+    // 2. Calling GET /api/doctors as Patient immediately returns the new Doctor
+    const patDoctorsRes = await request(app)
+      .get("/api/doctors")
+      .set("Authorization", `Bearer ${patientToken}`);
+    assert.equal(patDoctorsRes.status, 200);
+    const matched = (patDoctorsRes.body.doctors || []).find(
+      (d) => String(d._id) === String(createdDoc._id)
+    );
+    assert.ok(matched, "Newly created doctor must appear in GET /api/doctors");
+    assert.equal(matched.available, true);
+    assert.equal(matched.cabinCode, "CAB-110");
+    assert.equal(matched.fees, 850);
+
+    // Also verify case-insensitive specialty filtering works
+    const filteredRes = await request(app)
+      .get("/api/doctors")
+      .set("Authorization", `Bearer ${patientToken}`)
+      .query({ speciality: "cardiologist" });
+    assert.equal(filteredRes.status, 200);
+    assert.ok(
+      filteredRes.body.doctors.some(
+        (d) => String(d._id) === String(createdDoc._id)
+      )
+    );
+
+    // 3. Patient can immediately book an appointment slot with that new Doctor
+    const bookNewDocRes = await request(app)
+      .post("/api/appointments")
+      .set("Authorization", `Bearer ${patientToken}`)
+      .send({
+        docId: createdDoc._id,
+        slotDate: "29_12_2026",
+        slotTime: "11:00 AM",
+      });
+    assert.equal(bookNewDocRes.status, 201);
+    assert.equal(bookNewDocRes.body.appointment.status, "Scheduled");
+    assert.equal(bookNewDocRes.body.appointment.cabinCode, "CAB-110");
+  });
 });

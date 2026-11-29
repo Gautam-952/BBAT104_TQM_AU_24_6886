@@ -90,9 +90,9 @@ const AppContextProvider = (props) => {
 
   const getDoctorsData = useCallback(async () => {
     try {
-      const { data } = await api.get("/api/doctor/list");
+      const { data } = await api.get("/api/doctors");
       if (data.success) {
-        setDoctors(data.doctors);
+        setDoctors(data.doctors || []);
       } else {
         toast.error(data.message);
       }
@@ -173,7 +173,7 @@ const AppContextProvider = (props) => {
 
   useEffect(() => {
     getDoctorsData();
-  }, [getDoctorsData]);
+  }, [getDoctorsData, token]);
 
   useEffect(() => {
     if (token) {

@@ -5,6 +5,7 @@ import appointmentModel from "../model/appointmentModel.js";
 import userModel from "../model/userModel.js";
 import Facility from "../models/Facility.js";
 import { login as authLogin } from "./authController.js";
+import { assignUniqueDoctorCabin } from "./usersController.js";
 import {
   isValidName,
   isValidIndianPhone,
@@ -31,27 +32,20 @@ const addDoctor = async (req, res) => {
       experience,
       about,
       fee,
+      fees,
       degree,
       address,
       phone,
-    } = req.body;
+      cabinCode,
+      available,
+    } = req.body || {};
 
     const imageFile = req.file;
 
-    if (
-      !name ||
-      !email ||
-      !password ||
-      !speciality ||
-      !about ||
-      !fee ||
-      !degree ||
-      !address ||
-      !experience
-    ) {
+    if (!name || !email || !password) {
       return res
         .status(400)
-        .json({ success: false, message: "Please Fill All Fields" });
+        .json({ success: false, message: "Name, email, and password are required" });
     }
     const cleanName = normalizeName(name);
     if (!isValidName(cleanName)) {
@@ -76,7 +70,7 @@ const addDoctor = async (req, res) => {
         message: "Please Enter a valid Email",
       });
     }
-    if (password.length < 6) {
+    if (String(password).length < 6) {
       return res.status(400).json({
         success: false,
         message: "Password should be at least 6 characters long",
@@ -98,40 +92,63 @@ const addDoctor = async (req, res) => {
       imageUrl = imageUpload.secure_url;
     }
 
-    const parsedAddress =
-      typeof address === "string" ? JSON.parse(address) : address;
-
-    let seq = 101;
-    while (await Facility.exists({ unitCode: `CAB-${seq}` })) {
-      seq++;
+    let parsedAddress = { line1: "OPD Wing", line2: "ArogyaCare Medical Center" };
+    if (address) {
+      if (typeof address === "string") {
+        try {
+          parsedAddress = JSON.parse(address);
+        } catch {
+          parsedAddress = { line1: address, line2: "ArogyaCare Medical Center" };
+        }
+      } else if (typeof address === "object") {
+        parsedAddress = address;
+      }
     }
-    const autoCabinCode = `CAB-${seq}`;
+
+    const resolvedSpeciality =
+      (speciality && String(speciality).trim()) || "General Physician";
+    const resolvedFee = Number(fee ?? fees ?? 600);
+    const safeFee =
+      Number.isNaN(resolvedFee) || resolvedFee < 0 ? 600 : resolvedFee;
+    const isAvailable =
+      available === undefined
+        ? true
+        : available === true || available === "true";
 
     const newDoctor = await doctorModel.create({
       name: cleanName,
       email: cleanEmail,
       image: imageUrl,
       password: "linked-user-account",
-      speciality,
-      degree,
-      experience,
-      about,
-      fee: Number(fee),
-      fees: Number(fee),
-      cabinCode: autoCabinCode,
+      speciality: resolvedSpeciality,
+      degree: (degree && String(degree).trim()) || "MBBS, MD",
+      experience: (experience && String(experience).trim()) || "5 Years",
+      about:
+        (about && String(about).trim()) ||
+        "Experienced clinical specialist at ArogyaCare HMS.",
+      available: isAvailable,
+      fee: safeFee,
+      fees: safeFee,
       address: parsedAddress,
       date: Date.now(),
+      slots_booked: {},
     });
 
-    await Facility.create({
-      unitCode: autoCabinCode,
-      label: `${speciality} OPD Cabin`,
-      category: "Doctor Cabin",
-      wardType: "OPD",
-      dailyRate: 0,
-      status: "Available",
-      assignedDoctorId: newDoctor._id,
-    });
+    try {
+      const assignedCabin = await assignUniqueDoctorCabin(newDoctor, cabinCode);
+      if (!address) {
+        newDoctor.address = {
+          line1: `${assignedCabin}, OPD Wing`,
+          line2: "ArogyaCare Medical Center",
+        };
+        await newDoctor.save();
+      }
+    } catch (cabinErr) {
+      await doctorModel.findByIdAndDelete(newDoctor._id);
+      return res
+        .status(cabinErr.statusCode || 409)
+        .json({ success: false, message: cabinErr.message });
+    }
 
     await userModel.create({
       name: cleanName,
@@ -143,7 +160,9 @@ const addDoctor = async (req, res) => {
       image: imageUrl,
     });
 
-    res.status(201).json({ success: true, message: "Doctor Added Successfully", doctor: newDoctor });
+    res
+      .status(201)
+      .json({ success: true, message: "Doctor Added Successfully", doctor: newDoctor });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: error.message });

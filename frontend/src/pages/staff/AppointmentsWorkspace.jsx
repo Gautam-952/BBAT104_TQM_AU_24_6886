@@ -36,7 +36,8 @@ const STATUS_BADGE = {
 };
 
 const AppointmentsWorkspace = () => {
-  const { userData, doctors, currencySymbol } = useContext(AppContext);
+  const { userData, doctors, getDoctorsData, currencySymbol } =
+    useContext(AppContext);
   const navigate = useNavigate();
   const role = userData?.role;
   const canBookForPatient = role === "Receptionist" || role === "Admin";
@@ -77,6 +78,7 @@ const AppointmentsWorkspace = () => {
       if (data.success) setAppointments(data.appointments);
 
       if (canBookForPatient) {
+        getDoctorsData();
         const patRes = await api.get("/api/patients");
         if (patRes.data.success) setPatients(patRes.data.patients);
       }

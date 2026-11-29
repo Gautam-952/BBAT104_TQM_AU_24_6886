@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { UserPlus, Users, Search, Trash2, Stethoscope } from "lucide-react";
 import api from "../../api/axiosClient.js";
+import { AppContext } from "../../context/AppContext.jsx";
 import { toast } from "react-toastify";
 import {
   validateName,
@@ -11,6 +12,7 @@ import {
 
 const UsersManagement = () => {
   const navigate = useNavigate();
+  const { getDoctorsData } = useContext(AppContext);
   const [users, setUsers] = useState([]);
   const [roleFilter, setRoleFilter] = useState("All");
   const [search, setSearch] = useState("");
@@ -20,7 +22,9 @@ const UsersManagement = () => {
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("Doctor");
-  const [speciality, setSpeciality] = useState("General physician");
+  const [speciality, setSpeciality] = useState("General Physician");
+  const [fee, setFee] = useState("600");
+  const [cabinCode, setCabinCode] = useState("");
   const [nameError, setNameError] = useState("");
   const [phoneError, setPhoneError] = useState("");
 
@@ -60,7 +64,13 @@ const UsersManagement = () => {
         phone: normalizePhone(phone),
         password,
         role,
-        ...(role === "Doctor" ? { speciality } : {}),
+        ...(role === "Doctor"
+          ? {
+              speciality,
+              fee: Number(fee) || 600,
+              ...(cabinCode.trim() ? { cabinCode: cabinCode.trim() } : {}),
+            }
+          : {}),
       });
       if (data.success) {
         toast.success(data.message);
@@ -68,9 +78,13 @@ const UsersManagement = () => {
         setEmail("");
         setPhone("");
         setPassword("");
+        setCabinCode("");
         setNameError("");
         setPhoneError("");
         loadUsers();
+        if (role === "Doctor") {
+          getDoctorsData();
+        }
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to create user");
@@ -214,19 +228,36 @@ const UsersManagement = () => {
         </div>
 
         {role === "Doctor" && (
-          <div className="max-w-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl">
             <select
               value={speciality}
               onChange={(e) => setSpeciality(e.target.value)}
               className="w-full p-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
             >
-              <option value="General physician">General physician</option>
+              <option value="General Physician">General Physician</option>
               <option value="Gynecologist">Gynecologist</option>
               <option value="Dermatologist">Dermatologist</option>
               <option value="Pediatricians">Pediatricians</option>
               <option value="Neurologist">Neurologist</option>
               <option value="Gastroenterologist">Gastroenterologist</option>
+              <option value="Cardiologist">Cardiologist</option>
+              <option value="Orthopedist">Orthopedist</option>
             </select>
+            <input
+              type="number"
+              min="0"
+              placeholder="Consultation Fee (₹)"
+              value={fee}
+              onChange={(e) => setFee(e.target.value)}
+              className="w-full p-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+            />
+            <input
+              type="text"
+              placeholder="Cabin Code (optional, e.g. CAB-106)"
+              value={cabinCode}
+              onChange={(e) => setCabinCode(e.target.value)}
+              className="w-full p-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+            />
           </div>
         )}
 

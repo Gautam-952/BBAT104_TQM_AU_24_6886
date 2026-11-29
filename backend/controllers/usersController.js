@@ -38,7 +38,7 @@ export const listUsers = async (req, res) => {
   }
 };
 
-async function assignUniqueDoctorCabin(docProfile, requestedCabinCode) {
+export async function assignUniqueDoctorCabin(docProfile, requestedCabinCode) {
   let code = requestedCabinCode
     ? String(requestedCabinCode).trim().toUpperCase()
     : "";
@@ -98,6 +98,7 @@ export const createUserByAdmin = async (req, res) => {
       degree,
       experience,
       fee,
+      fees,
       cabinCode,
       about,
       address,
@@ -166,7 +167,12 @@ export const createUserByAdmin = async (req, res) => {
     }
 
     let linkedDoctorId = null;
+    let linkedDoctorProfile = null;
     if (role === "Doctor") {
+      const resolvedFee = Number(fee ?? fees ?? 600);
+      const safeFee = Number.isNaN(resolvedFee) || resolvedFee < 0 ? 600 : resolvedFee;
+      const resolvedSpeciality =
+        (speciality && String(speciality).trim()) || "General Physician";
       let doc = await doctorModel.findOne({ email: cleanEmail });
       if (!doc) {
         doc = await doctorModel.create({
@@ -178,22 +184,35 @@ export const createUserByAdmin = async (req, res) => {
             encodeURIComponent(
               `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160"><rect width="160" height="160" rx="16" fill="#dbeafe"/><text x="80" y="90" text-anchor="middle" font-family="Arial" font-size="36" fill="#1d4ed8">DR</text></svg>`
             ),
-          speciality: speciality || "General physician",
-          degree: degree || "MBBS",
-          experience: experience || "5 Years",
-          about: about || "Experienced medical specialist.",
+          speciality: resolvedSpeciality,
+          degree: (degree && String(degree).trim()) || "MBBS, MD",
+          experience: (experience && String(experience).trim()) || "5 Years",
+          about:
+            (about && String(about).trim()) ||
+            "Experienced clinical specialist at ArogyaCare HMS.",
           available: true,
-          fee: Number(fee) || 600,
-          fees: Number(fee) || 600,
-          address: address || { line1: "OPD Block", line2: "Main Campus" },
+          fee: safeFee,
+          fees: safeFee,
+          address: address || {
+            line1: "OPD Wing",
+            line2: "ArogyaCare Medical Center",
+          },
           date: Date.now(),
           slots_booked: {},
         });
       }
       if (!doc.cabinCode) {
-        await assignUniqueDoctorCabin(doc, cabinCode);
+        const assignedCabin = await assignUniqueDoctorCabin(doc, cabinCode);
+        if (!address) {
+          doc.address = {
+            line1: `${assignedCabin}, OPD Wing`,
+            line2: "ArogyaCare Medical Center",
+          };
+          await doc.save();
+        }
       }
       linkedDoctorId = doc._id;
+      linkedDoctorProfile = doc;
     }
 
     const created = await User.create({
@@ -213,6 +232,7 @@ export const createUserByAdmin = async (req, res) => {
       success: true,
       message: `${role} account created successfully`,
       user: sanitizeUser(created),
+      ...(linkedDoctorProfile ? { doctor: linkedDoctorProfile } : {}),
     });
   } catch (error) {
     if (error.name === "ValidationError") {
