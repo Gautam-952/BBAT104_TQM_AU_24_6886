@@ -17,7 +17,7 @@ const connectDB = async () => {
   if (configuredUri && !useMemory) {
     try {
       await mongoose.connect(configuredUri, {
-        dbName: process.env.MONGODB_DB || "prescripto",
+        dbName: process.env.MONGODB_DB || "arogyacare_hms",
         serverSelectionTimeoutMS: 5000,
       });
       return mongoose.connection;
@@ -32,7 +32,7 @@ const connectDB = async () => {
   const { MongoMemoryServer } = await import("mongodb-memory-server");
   memoryServer = await MongoMemoryServer.create();
   const memUri = memoryServer.getUri();
-  await mongoose.connect(memUri, { dbName: "prescripto" });
+  await mongoose.connect(memUri, { dbName: "arogyacare_hms" });
   console.log("Connected to in-memory MongoDB instance");
   return mongoose.connection;
 };

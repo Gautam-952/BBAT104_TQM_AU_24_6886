@@ -6,6 +6,7 @@ import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
 import { ROLE_HOME } from "../utils/roleRoutes.js";
 import { validateName, validatePhone, normalizePhone } from "../utils/validators.js";
+import BrandLogo from "../components/BrandLogo.jsx";
 
 const DEMO_ACCOUNTS = [
   {
@@ -145,11 +146,14 @@ const Login = () => {
     <div className="min-h-[82vh] flex items-center justify-center py-8 px-2">
       <div className="w-full max-w-md flex flex-col gap-5 p-8 border border-slate-200 dark:border-slate-700 rounded-2xl bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 shadow-xl">
         <div>
+          <div className="mb-3">
+            <BrandLogo />
+          </div>
           <span className="inline-block text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-primary/10 text-primary mb-2">
-            BBAT104 HMS · Q03 Usability
+            ArogyaCare HMS · Q03 Usability
           </span>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-            {state === "Sign Up" ? "Patient Registration" : "Unified HMS Login"}
+            {state === "Sign Up" ? "Patient Registration" : "ArogyaCare HMS Login"}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             {state === "Sign Up"

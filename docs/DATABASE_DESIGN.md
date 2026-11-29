@@ -1,13 +1,13 @@
-# Database Design Document
-## BBAT104 – Hospital Management System | Q03 – Improve Usability
+# Database Design Document — ArogyaCare HMS
+## BBAT104 Total Quality Management Project | Q03 – Improve Usability
 
 ---
 
 | Field              | Details                         |
 | :----------------- | :------------------------------ |
-| **Student Name**   | Gautam Bisht                    |
-| **Roll Number**    | 21 (2410301021)                 |
-| **Branch/Section** | CSE – A                         |
+| **System Name**    | ArogyaCare HMS                  |
+| **Course**         | BBAT104 – Fundamentals of TQM   |
+| **Quality Goal**   | Q03 – Improve Usability         |
 | **Database**       | SQLite3 (`database/hospital.db`)|
 | **Version**        | 1.0 — Review 1                  |
 | **Date**           | October 2026                    |

@@ -344,7 +344,7 @@ const MyAppointments = () => {
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3">
               <div>
                 <h2 className="text-lg font-bold">
-                  Itemized Receipt · {activeBill.billNumber}
+                  ArogyaCare HMS · Itemized Receipt · {activeBill.billNumber}
                 </h2>
                 <p className="text-xs text-slate-500">
                   {activeBill.doctorName} · Status:{" "}

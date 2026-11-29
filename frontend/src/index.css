@@ -10,6 +10,13 @@
 
 * {
   font-family: "Outfit", sans-serif;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 body {
@@ -31,6 +38,15 @@ html.dark body {
   .active {
     @apply bg-primary text-white shadow-md;
   }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 ::-webkit-scrollbar {

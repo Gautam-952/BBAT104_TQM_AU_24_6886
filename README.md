@@ -1,17 +1,15 @@
-# Hospital Management System — BBAT104 TQM Project
+# ArogyaCare HMS — BBAT104 TQM Project
 ## Assigned Quality Goal: Q03 — Improve Usability
 
 ---
 
-## 1. Student & Project Information
+## 1. Project & Institutional Information
 
 | Field | Details |
 | :--- | :--- |
+| **Hospital / System Name** | ArogyaCare HMS |
 | **Course** | BBAT104 – Fundamentals of Total Quality Management |
 | **Academic Session** | 2026–27 |
-| **Student Name** | Gautam Bisht |
-| **Roll Number** | 21 (2410301021) |
-| **Branch & Section** | Computer Science & Engineering (CSE) – Section A |
 | **Baseline System** | Hospital Management System |
 | **Assigned Quality Goal** | **Q03 – Improve Usability** |
 | **5 Mandatory Q03 Features** | 1. Dark Mode, 2. Custom Themes, 3. Dashboard Overview, 4. Search Filters, 5. Calendar |
@@ -259,4 +257,4 @@ cd frontend && npm run build
 
 ---
 
-*Academic Session 2026–27 | Gautam Bisht | Roll No: 21 (2410301021) | CSE-A | BBAT104 Fundamentals of TQM*
+*Academic Session 2026–27 | ArogyaCare HMS | BBAT104 Total Quality Management Project (Q03: Usability)*

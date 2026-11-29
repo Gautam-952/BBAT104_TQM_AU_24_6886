@@ -39,7 +39,7 @@ export const createApp = () => {
   app.get("/", (req, res) => {
     res.status(200).json({
       success: true,
-      message: "BBAT104 HMS API Working (4-Role JWT & Q03 Usability)",
+      message: "ArogyaCare HMS API Working (4-Role JWT & Q03 Usability)",
     });
   });
 

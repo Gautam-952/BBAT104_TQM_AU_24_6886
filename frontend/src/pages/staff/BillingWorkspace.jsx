@@ -112,6 +112,7 @@ const BillingWorkspace = () => {
       <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-primary">
+            ArogyaCare HMS ·{" "}
             {isAdminAudit
               ? "Admin Read-Only Financial Audit"
               : role === "Receptionist"
@@ -363,7 +364,7 @@ const BillingWorkspace = () => {
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3">
               <div>
                 <h2 className="text-lg font-bold">
-                  Auto-Calculated Itemized Invoice Preview
+                  ArogyaCare HMS · Auto-Calculated Itemized Invoice
                 </h2>
                 <p className="text-xs text-slate-500">
                   {previewData.patientName} ({previewData.patientUhid}) ·{" "}

@@ -60,7 +60,7 @@ const RoleRedirect = () => {
 
 const App = () => {
   return (
-    <div className="min-h-screen mx-4 sm:mx-[8%] transition-colors">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden px-4 sm:px-6 lg:px-[3%] xl:px-[6%] transition-colors">
       <ToastContainer position="top-right" autoClose={3000} />
       <Navbar />
       <Routes>

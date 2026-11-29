@@ -36,7 +36,7 @@ export const seedDatabase = async () => {
       fee: 600,
       fees: 600,
       cabinCode: "CAB-101",
-      address: { line1: "CAB-101, OPD Wing A", line2: "Amrapali Medical Center" },
+      address: { line1: "CAB-101, OPD Wing A", line2: "ArogyaCare Medical Center" },
       date: Date.now(),
       slots_booked: {},
     });
@@ -54,7 +54,7 @@ export const seedDatabase = async () => {
       fee: 700,
       fees: 700,
       cabinCode: "CAB-102",
-      address: { line1: "CAB-102, OPD Wing B", line2: "Amrapali Medical Center" },
+      address: { line1: "CAB-102, OPD Wing B", line2: "ArogyaCare Medical Center" },
     },
     {
       name: "Dr Vikram Joshi",
@@ -67,7 +67,7 @@ export const seedDatabase = async () => {
       fee: 900,
       fees: 900,
       cabinCode: "CAB-103",
-      address: { line1: "CAB-103, Neuro Care Block", line2: "Amrapali Medical Center" },
+      address: { line1: "CAB-103, Neuro Care Block", line2: "ArogyaCare Medical Center" },
     },
     {
       name: "Dr Ananya Rao",
@@ -80,7 +80,7 @@ export const seedDatabase = async () => {
       fee: 600,
       fees: 600,
       cabinCode: "CAB-104",
-      address: { line1: "CAB-104, Skin & Care Wing", line2: "Amrapali Medical Center" },
+      address: { line1: "CAB-104, Skin & Care Wing", line2: "ArogyaCare Medical Center" },
     },
     {
       name: "Dr Kabir Patel",
@@ -93,7 +93,7 @@ export const seedDatabase = async () => {
       fee: 550,
       fees: 550,
       cabinCode: "CAB-105",
-      address: { line1: "CAB-105, Child Care Wing", line2: "Amrapali Medical Center" },
+      address: { line1: "CAB-105, Child Care Wing", line2: "ArogyaCare Medical Center" },
     },
   ];
 

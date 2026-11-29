@@ -1,14 +1,12 @@
-# Software Requirements Specification (SRS)
+# Software Requirements Specification (SRS) — ArogyaCare HMS
 ## BBAT104 – Fundamentals of Total Quality Management
-### Hospital Management System | Q03 – Improve Usability
+### ArogyaCare HMS | Q03 – Improve Usability
 
 ---
 
 | Field              | Details                                    |
 | :----------------- | :----------------------------------------- |
-| **Student Name**   | Gautam Bisht                               |
-| **Roll Number**    | 21 (2410301021)                            |
-| **Branch/Section** | CSE – A                                    |
+| **System Name**    | ArogyaCare HMS                             |
 | **Course**         | BBAT104 – Fundamentals of TQM              |
 | **Session**        | 2026–27                                    |
 | **Quality Goal**   | Q03 – Improve Usability                    |

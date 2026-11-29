@@ -30,7 +30,7 @@ const DoctorsManagement = () => {
   const [fee, setFee] = useState("600");
   const [about, setAbout] = useState("");
   const [address1, setAddress1] = useState("OPD Wing");
-  const address2 = "Amrapali Medical Center";
+  const address2 = "ArogyaCare Medical Center";
   const [submitting, setSubmitting] = useState(false);
   const [nameError, setNameError] = useState("");
 

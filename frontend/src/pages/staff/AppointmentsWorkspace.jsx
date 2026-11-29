@@ -443,7 +443,7 @@ const AppointmentsWorkspace = () => {
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3">
               <div>
                 <h2 className="text-lg font-bold">
-                  Auto-Calculated Itemized Invoice Preview
+                  ArogyaCare HMS · Auto-Calculated Itemized Invoice
                 </h2>
                 <p className="text-xs text-slate-500">
                   {previewData.patientName} ({previewData.patientUhid}) ·{" "}
