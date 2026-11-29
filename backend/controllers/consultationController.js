@@ -106,6 +106,59 @@ export const updateConsultation = async (req, res) => {
 };
 
 /**
+ * GET /api/consultations/my (Patient only)
+ * Read-only consultations & prescriptions for req.user.id.
+ */
+export const listMyConsultations = async (req, res) => {
+  try {
+    const { search } = req.query;
+    let consultations = await Consultation.find({ patientId: req.user._id })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      consultations = consultations.filter(
+        (c) =>
+          (c.diagnosis || "").toLowerCase().includes(q) ||
+          (c.doctorName || "").toLowerCase().includes(q) ||
+          (c.symptoms || "").toLowerCase().includes(q)
+      );
+    }
+
+    return res.status(200).json({ success: true, consultations });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * DELETE /api/consultations/:id (Doctor only)
+ */
+export const deleteConsultation = async (req, res) => {
+  try {
+    const consultation = await Consultation.findById(req.params.id);
+    if (!consultation) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Consultation not found" });
+    }
+    if (String(consultation.doctorId) !== req.user.id) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden: You can only delete your own consultations",
+      });
+    }
+    await consultation.deleteOne();
+    return res
+      .status(200)
+      .json({ success: true, message: "Consultation deleted" });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
  * GET /api/consultations
  * Doctor sees clinical records; Patient sees ONLY own prescriptions.
  * Admin & Receptionist are blocked (403 Forbidden) via route authorizeRoles.

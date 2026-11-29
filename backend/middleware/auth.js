@@ -114,13 +114,20 @@ export const authorizeRoles = (...allowedRoles) => {
       });
     }
     if (!allowedRoles.includes(req.user.role)) {
-      const isBillingPay =
-        req.baseUrl === "/api/billing" && req.path.endsWith("/pay");
+      const isBilling = req.baseUrl === "/api/billing";
+      const isBillingWrite =
+        isBilling && (req.path.endsWith("/pay") || req.method === "POST");
+
+      let message = `Forbidden: Role '${req.user.role}' is not permitted to perform this action`;
+      if (isBillingWrite && req.user.role === "Patient") {
+        message = "Forbidden: Patients cannot process or mark bills as paid";
+      } else if (isBilling && req.path.endsWith("/pay")) {
+        message = "Forbidden: Only Receptionist or Admin can process payments";
+      }
+
       return res.status(403).json({
         success: false,
-        message: isBillingPay
-          ? "Forbidden: Only Receptionist or Admin can process payments"
-          : `Forbidden: Role '${req.user.role}' is not permitted to perform this action`,
+        message,
       });
     }
     next();

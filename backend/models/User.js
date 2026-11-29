@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 import bcrypt from "bcrypt";
 import {
+  NAME_REGEX,
+  PHONE_REGEX,
   isValidName,
   isValidIndianPhone,
   normalizePhone,
@@ -22,6 +24,7 @@ const userSchema = new mongoose.Schema(
       trim: true,
       minlength: [2, NAME_ERROR_MSG],
       maxlength: [60, NAME_ERROR_MSG],
+      match: [NAME_REGEX, NAME_ERROR_MSG],
       validate: {
         validator: (v) => isValidName(v),
         message: NAME_ERROR_MSG,
@@ -52,6 +55,7 @@ const userSchema = new mongoose.Schema(
       unique: true,
       sparse: true,
       trim: true,
+      match: [PHONE_REGEX, PHONE_ERROR_MSG],
       validate: {
         validator: (v) => {
           if (v === undefined || v === null || v === "") return true;
@@ -68,6 +72,7 @@ const userSchema = new mongoose.Schema(
       type: Object,
       default: { line1: "", line2: "" },
     },
+    age: { type: Number, min: 0, max: 130, default: null },
     gender: { type: String, default: "Not Selected" },
     dob: { type: String, default: "Not Selected" },
     bloodGroup: { type: String, default: "" },

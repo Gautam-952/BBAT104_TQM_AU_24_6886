@@ -2,7 +2,9 @@ import express from "express";
 import {
   createConsultation,
   updateConsultation,
+  deleteConsultation,
   listConsultations,
+  listMyConsultations,
   getPatientConsultations,
   getConsultationById,
 } from "../controllers/consultationController.js";
@@ -15,6 +17,9 @@ consultationRouter.use(authenticate);
 // Admin & Receptionist explicitly blocked (403 Forbidden) from clinical notes & prescriptions
 consultationRouter.post("/", authorizeRoles("Doctor"), createConsultation);
 consultationRouter.put("/:id", authorizeRoles("Doctor"), updateConsultation);
+consultationRouter.delete("/:id", authorizeRoles("Doctor"), deleteConsultation);
+
+consultationRouter.get("/my", authorizeRoles("Patient"), listMyConsultations);
 consultationRouter.get(
   "/",
   authorizeRoles("Doctor", "Patient"),

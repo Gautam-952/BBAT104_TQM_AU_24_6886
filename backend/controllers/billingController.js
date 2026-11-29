@@ -3,6 +3,44 @@ import User from "../models/User.js";
 import appointmentModel from "../model/appointmentModel.js";
 
 /**
+ * GET /api/billing/my (Patient only)
+ * Strictly returns bills belonging to req.user.id.
+ */
+export const listMyBills = async (req, res) => {
+  try {
+    const { status, search } = req.query;
+    const filter = { patientId: req.user._id };
+    if (status && status !== "All") {
+      filter.status = status;
+    }
+
+    let bills = await Bill.find(filter).sort({ createdAt: -1 }).lean();
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      bills = bills.filter(
+        (b) =>
+          (b.billNumber || "").toLowerCase().includes(q) ||
+          (b.doctorName || "").toLowerCase().includes(q)
+      );
+    }
+
+    const summary = {
+      totalCount: bills.length,
+      paidAmount: bills
+        .filter((b) => b.status === "Paid")
+        .reduce((sum, b) => sum + (b.totalAmount || 0), 0),
+      pendingAmount: bills
+        .filter((b) => b.status === "Pending")
+        .reduce((sum, b) => sum + (b.totalAmount || 0), 0),
+    };
+
+    return res.status(200).json({ success: true, bills, summary });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
  * GET /api/billing
  * Admin: billing overview; Receptionist: billing operations; Patient: own bills only.
  * Doctor: explicitly blocked (403) at route level.

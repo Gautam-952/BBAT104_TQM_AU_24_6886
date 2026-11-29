@@ -3,6 +3,71 @@ import doctorModel from "../model/doctorModel.js";
 import User from "../models/User.js";
 import Bill from "../models/Bill.js";
 
+function parseSlotDate(slotDate) {
+  if (!slotDate) return null;
+  const str = String(slotDate).trim();
+  if (str.includes("_")) {
+    const [d, m, y] = str.split("_").map((n) => parseInt(n, 10));
+    if (!d || !m || !y) return null;
+    return new Date(y, m - 1, d);
+  }
+  if (str.includes("-")) {
+    const [y, m, d] = str.split("-").map((n) => parseInt(n, 10));
+    if (!d || !m || !y) return null;
+    return new Date(y, m - 1, d);
+  }
+  return null;
+}
+
+function isPastSlotDate(slotDate) {
+  const parsed = parseSlotDate(slotDate);
+  if (!parsed || Number.isNaN(parsed.getTime())) return false;
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return parsed < todayStart;
+}
+
+/**
+ * GET /api/appointments/my (Patient only)
+ * Returns ONLY appointments belonging to req.user.id.
+ */
+export const listMyAppointments = async (req, res) => {
+  try {
+    const { status, search } = req.query;
+    const filter = {
+      $or: [{ patientId: req.user._id }, { userId: req.user.id }],
+    };
+
+    if (status && status !== "All") {
+      if (status === "Cancelled") filter.cancelled = true;
+      else if (status === "Completed") filter.isCompleted = true;
+      else if (status === "Upcoming") {
+        filter.cancelled = false;
+        filter.isCompleted = false;
+      }
+    }
+
+    let appointments = await appointmentModel
+      .find(filter)
+      .sort({ date: -1, createdAt: -1 })
+      .lean();
+
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      appointments = appointments.filter(
+        (item) =>
+          (item.docData?.name || "").toLowerCase().includes(q) ||
+          (item.docData?.speciality || "").toLowerCase().includes(q) ||
+          (item.slotDate || "").toLowerCase().includes(q)
+      );
+    }
+
+    return res.status(200).json({ success: true, appointments });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 /**
  * GET /api/appointments
  * Role-scoped listing with Q03 multi-criteria search filters.
@@ -118,6 +183,14 @@ export const createAppointment = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Doctor, slot date, and slot time are required",
+      });
+    }
+
+    if (isPastSlotDate(slotDate)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Poka-Yoke Date Error: Cannot book an appointment for a past date",
       });
     }
 
@@ -311,6 +384,18 @@ export const cancelAppointment = async (req, res) => {
       return res.status(403).json({
         success: false,
         message: "Forbidden: Cannot cancel another doctor's appointment",
+      });
+    }
+    if (appt.cancelled) {
+      return res.status(400).json({
+        success: false,
+        message: "Appointment is already cancelled",
+      });
+    }
+    if (appt.isCompleted) {
+      return res.status(400).json({
+        success: false,
+        message: "Completed appointments cannot be cancelled",
       });
     }
 

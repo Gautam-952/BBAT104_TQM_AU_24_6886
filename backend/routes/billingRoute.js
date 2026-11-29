@@ -1,6 +1,7 @@
 import express from "express";
 import {
   listBills,
+  listMyBills,
   getBillById,
   createBill,
   payBill,
@@ -10,6 +11,9 @@ import { authenticate, authorizeRoles } from "../middleware/auth.js";
 const billingRouter = express.Router();
 
 billingRouter.use(authenticate);
+
+// Patient read-only own bills endpoint
+billingRouter.get("/my", authorizeRoles("Patient"), listMyBills);
 
 // Doctor explicitly blocked (403 Forbidden) from all billing routes
 billingRouter.get(

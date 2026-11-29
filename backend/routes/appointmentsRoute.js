@@ -1,6 +1,7 @@
 import express from "express";
 import {
   listAppointments,
+  listMyAppointments,
   getAppointmentById,
   createAppointment,
   checkInAppointment,
@@ -13,6 +14,11 @@ const appointmentsRouter = express.Router();
 
 appointmentsRouter.use(authenticate);
 
+appointmentsRouter.get(
+  "/my",
+  authorizeRoles("Patient"),
+  listMyAppointments
+);
 appointmentsRouter.get(
   "/",
   authorizeRoles("Admin", "Receptionist", "Doctor", "Patient"),
@@ -39,6 +45,11 @@ appointmentsRouter.put(
   completeAppointment
 );
 appointmentsRouter.put(
+  "/:id/cancel",
+  authorizeRoles("Admin", "Receptionist", "Doctor", "Patient"),
+  cancelAppointment
+);
+appointmentsRouter.patch(
   "/:id/cancel",
   authorizeRoles("Admin", "Receptionist", "Doctor", "Patient"),
   cancelAppointment

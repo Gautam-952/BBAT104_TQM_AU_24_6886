@@ -37,6 +37,134 @@ export const listUsers = async (req, res) => {
 };
 
 /**
+ * GET /api/users/profile (Authenticated own profile)
+ */
+export const getOwnProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select("-password");
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+    return res.status(200).json({ success: true, user: sanitizeUser(user) });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * PUT/PATCH /api/users/profile (Authenticated own profile)
+ * Allows updating own address, age, dob, gender, name, phone, preferences.
+ * Blocks/ignores attempts to mutate uhid or role.
+ */
+export const updateOwnProfile = async (req, res) => {
+  try {
+    const body = req.body || {};
+
+    if (
+      (body.role !== undefined && body.role !== req.user.role) ||
+      (body.uhid !== undefined && body.uhid !== req.user.uhid)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden: Cannot modify role or UHID",
+      });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+
+    if (body.name !== undefined) {
+      const cleanName = normalizeName(body.name);
+      if (!isValidName(cleanName)) {
+        return res
+          .status(400)
+          .json({ success: false, message: NAME_ERROR_MSG });
+      }
+      user.name = cleanName;
+    }
+
+    if (body.phone !== undefined && String(body.phone).trim() !== "") {
+      const cleanPhone = normalizePhone(body.phone);
+      if (!isValidIndianPhone(cleanPhone)) {
+        return res
+          .status(400)
+          .json({ success: false, message: PHONE_ERROR_MSG });
+      }
+      if (cleanPhone !== user.phone) {
+        const dup = await User.findOne({
+          phone: cleanPhone,
+          _id: { $ne: user._id },
+        });
+        if (dup) {
+          return res.status(409).json({
+            success: false,
+            message:
+              "Poka-Yoke Duplicate Alert: Phone number already registered",
+          });
+        }
+        user.phone = cleanPhone;
+      }
+    }
+
+    if (body.address !== undefined) {
+      user.address =
+        typeof body.address === "string"
+          ? JSON.parse(body.address)
+          : body.address;
+    }
+    if (body.age !== undefined && body.age !== null && body.age !== "") {
+      const numAge = Number(body.age);
+      if (Number.isNaN(numAge) || numAge < 0 || numAge > 130) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Enter a valid age (0-130)" });
+      }
+      user.age = numAge;
+    }
+    if (body.dob !== undefined) user.dob = body.dob;
+    if (body.gender !== undefined) user.gender = body.gender;
+    if (body.bloodGroup !== undefined) user.bloodGroup = body.bloodGroup;
+
+    if (body.preferences && typeof body.preferences === "object") {
+      user.preferences = {
+        ...user.preferences,
+        ...(typeof body.preferences.darkMode === "boolean"
+          ? { darkMode: body.preferences.darkMode }
+          : {}),
+        ...(typeof body.preferences.theme === "string"
+          ? { theme: body.preferences.theme }
+          : {}),
+        ...(typeof body.preferences.customColor === "string"
+          ? { customColor: body.preferences.customColor }
+          : {}),
+      };
+    }
+
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile updated successfully",
+      user: sanitizeUser(user),
+    });
+  } catch (error) {
+    if (error.name === "ValidationError") {
+      const firstMsg = Object.values(error.errors || {})[0]?.message;
+      return res
+        .status(400)
+        .json({ success: false, message: firstMsg || error.message });
+    }
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
  * POST /api/users (Admin only)
  * Admin can create Admin, Doctor, Receptionist, or Patient accounts.
  */
@@ -182,6 +310,134 @@ export const createUserByAdmin = async (req, res) => {
 };
 
 /**
+ * GET /api/users/profile (Authenticated own profile)
+ */
+export const getOwnProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select("-password");
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+    return res.status(200).json({ success: true, user: sanitizeUser(user) });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * PUT/PATCH /api/users/profile (Authenticated own profile)
+ * Allows updating own address, age, dob, gender, name, phone, preferences.
+ * Blocks/ignores attempts to mutate uhid or role.
+ */
+export const updateOwnProfile = async (req, res) => {
+  try {
+    const body = req.body || {};
+
+    if (
+      (body.role !== undefined && body.role !== req.user.role) ||
+      (body.uhid !== undefined && body.uhid !== req.user.uhid)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden: Cannot modify role or UHID",
+      });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+
+    if (body.name !== undefined) {
+      const cleanName = normalizeName(body.name);
+      if (!isValidName(cleanName)) {
+        return res
+          .status(400)
+          .json({ success: false, message: NAME_ERROR_MSG });
+      }
+      user.name = cleanName;
+    }
+
+    if (body.phone !== undefined && String(body.phone).trim() !== "") {
+      const cleanPhone = normalizePhone(body.phone);
+      if (!isValidIndianPhone(cleanPhone)) {
+        return res
+          .status(400)
+          .json({ success: false, message: PHONE_ERROR_MSG });
+      }
+      if (cleanPhone !== user.phone) {
+        const dup = await User.findOne({
+          phone: cleanPhone,
+          _id: { $ne: user._id },
+        });
+        if (dup) {
+          return res.status(409).json({
+            success: false,
+            message:
+              "Poka-Yoke Duplicate Alert: Phone number already registered",
+          });
+        }
+        user.phone = cleanPhone;
+      }
+    }
+
+    if (body.address !== undefined) {
+      user.address =
+        typeof body.address === "string"
+          ? JSON.parse(body.address)
+          : body.address;
+    }
+    if (body.age !== undefined && body.age !== null && body.age !== "") {
+      const numAge = Number(body.age);
+      if (Number.isNaN(numAge) || numAge < 0 || numAge > 130) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Enter a valid age (0-130)" });
+      }
+      user.age = numAge;
+    }
+    if (body.dob !== undefined) user.dob = body.dob;
+    if (body.gender !== undefined) user.gender = body.gender;
+    if (body.bloodGroup !== undefined) user.bloodGroup = body.bloodGroup;
+
+    if (body.preferences && typeof body.preferences === "object") {
+      user.preferences = {
+        ...user.preferences,
+        ...(typeof body.preferences.darkMode === "boolean"
+          ? { darkMode: body.preferences.darkMode }
+          : {}),
+        ...(typeof body.preferences.theme === "string"
+          ? { theme: body.preferences.theme }
+          : {}),
+        ...(typeof body.preferences.customColor === "string"
+          ? { customColor: body.preferences.customColor }
+          : {}),
+      };
+    }
+
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile updated successfully",
+      user: sanitizeUser(user),
+    });
+  } catch (error) {
+    if (error.name === "ValidationError") {
+      const firstMsg = Object.values(error.errors || {})[0]?.message;
+      return res
+        .status(400)
+        .json({ success: false, message: firstMsg || error.message });
+    }
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
  * PUT /api/users/:id (Admin only)
  */
 export const updateUserByAdmin = async (req, res) => {
@@ -248,6 +504,134 @@ export const updateUserByAdmin = async (req, res) => {
 };
 
 /**
+ * GET /api/users/profile (Authenticated own profile)
+ */
+export const getOwnProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select("-password");
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+    return res.status(200).json({ success: true, user: sanitizeUser(user) });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * PUT/PATCH /api/users/profile (Authenticated own profile)
+ * Allows updating own address, age, dob, gender, name, phone, preferences.
+ * Blocks/ignores attempts to mutate uhid or role.
+ */
+export const updateOwnProfile = async (req, res) => {
+  try {
+    const body = req.body || {};
+
+    if (
+      (body.role !== undefined && body.role !== req.user.role) ||
+      (body.uhid !== undefined && body.uhid !== req.user.uhid)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden: Cannot modify role or UHID",
+      });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+
+    if (body.name !== undefined) {
+      const cleanName = normalizeName(body.name);
+      if (!isValidName(cleanName)) {
+        return res
+          .status(400)
+          .json({ success: false, message: NAME_ERROR_MSG });
+      }
+      user.name = cleanName;
+    }
+
+    if (body.phone !== undefined && String(body.phone).trim() !== "") {
+      const cleanPhone = normalizePhone(body.phone);
+      if (!isValidIndianPhone(cleanPhone)) {
+        return res
+          .status(400)
+          .json({ success: false, message: PHONE_ERROR_MSG });
+      }
+      if (cleanPhone !== user.phone) {
+        const dup = await User.findOne({
+          phone: cleanPhone,
+          _id: { $ne: user._id },
+        });
+        if (dup) {
+          return res.status(409).json({
+            success: false,
+            message:
+              "Poka-Yoke Duplicate Alert: Phone number already registered",
+          });
+        }
+        user.phone = cleanPhone;
+      }
+    }
+
+    if (body.address !== undefined) {
+      user.address =
+        typeof body.address === "string"
+          ? JSON.parse(body.address)
+          : body.address;
+    }
+    if (body.age !== undefined && body.age !== null && body.age !== "") {
+      const numAge = Number(body.age);
+      if (Number.isNaN(numAge) || numAge < 0 || numAge > 130) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Enter a valid age (0-130)" });
+      }
+      user.age = numAge;
+    }
+    if (body.dob !== undefined) user.dob = body.dob;
+    if (body.gender !== undefined) user.gender = body.gender;
+    if (body.bloodGroup !== undefined) user.bloodGroup = body.bloodGroup;
+
+    if (body.preferences && typeof body.preferences === "object") {
+      user.preferences = {
+        ...user.preferences,
+        ...(typeof body.preferences.darkMode === "boolean"
+          ? { darkMode: body.preferences.darkMode }
+          : {}),
+        ...(typeof body.preferences.theme === "string"
+          ? { theme: body.preferences.theme }
+          : {}),
+        ...(typeof body.preferences.customColor === "string"
+          ? { customColor: body.preferences.customColor }
+          : {}),
+      };
+    }
+
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile updated successfully",
+      user: sanitizeUser(user),
+    });
+  } catch (error) {
+    if (error.name === "ValidationError") {
+      const firstMsg = Object.values(error.errors || {})[0]?.message;
+      return res
+        .status(400)
+        .json({ success: false, message: firstMsg || error.message });
+    }
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
  * DELETE /api/users/:id (Admin only)
  */
 export const deleteUserByAdmin = async (req, res) => {
@@ -269,6 +653,134 @@ export const deleteUserByAdmin = async (req, res) => {
       .status(200)
       .json({ success: true, message: "User deleted successfully" });
   } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * GET /api/users/profile (Authenticated own profile)
+ */
+export const getOwnProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select("-password");
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+    return res.status(200).json({ success: true, user: sanitizeUser(user) });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * PUT/PATCH /api/users/profile (Authenticated own profile)
+ * Allows updating own address, age, dob, gender, name, phone, preferences.
+ * Blocks/ignores attempts to mutate uhid or role.
+ */
+export const updateOwnProfile = async (req, res) => {
+  try {
+    const body = req.body || {};
+
+    if (
+      (body.role !== undefined && body.role !== req.user.role) ||
+      (body.uhid !== undefined && body.uhid !== req.user.uhid)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden: Cannot modify role or UHID",
+      });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+
+    if (body.name !== undefined) {
+      const cleanName = normalizeName(body.name);
+      if (!isValidName(cleanName)) {
+        return res
+          .status(400)
+          .json({ success: false, message: NAME_ERROR_MSG });
+      }
+      user.name = cleanName;
+    }
+
+    if (body.phone !== undefined && String(body.phone).trim() !== "") {
+      const cleanPhone = normalizePhone(body.phone);
+      if (!isValidIndianPhone(cleanPhone)) {
+        return res
+          .status(400)
+          .json({ success: false, message: PHONE_ERROR_MSG });
+      }
+      if (cleanPhone !== user.phone) {
+        const dup = await User.findOne({
+          phone: cleanPhone,
+          _id: { $ne: user._id },
+        });
+        if (dup) {
+          return res.status(409).json({
+            success: false,
+            message:
+              "Poka-Yoke Duplicate Alert: Phone number already registered",
+          });
+        }
+        user.phone = cleanPhone;
+      }
+    }
+
+    if (body.address !== undefined) {
+      user.address =
+        typeof body.address === "string"
+          ? JSON.parse(body.address)
+          : body.address;
+    }
+    if (body.age !== undefined && body.age !== null && body.age !== "") {
+      const numAge = Number(body.age);
+      if (Number.isNaN(numAge) || numAge < 0 || numAge > 130) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Enter a valid age (0-130)" });
+      }
+      user.age = numAge;
+    }
+    if (body.dob !== undefined) user.dob = body.dob;
+    if (body.gender !== undefined) user.gender = body.gender;
+    if (body.bloodGroup !== undefined) user.bloodGroup = body.bloodGroup;
+
+    if (body.preferences && typeof body.preferences === "object") {
+      user.preferences = {
+        ...user.preferences,
+        ...(typeof body.preferences.darkMode === "boolean"
+          ? { darkMode: body.preferences.darkMode }
+          : {}),
+        ...(typeof body.preferences.theme === "string"
+          ? { theme: body.preferences.theme }
+          : {}),
+        ...(typeof body.preferences.customColor === "string"
+          ? { customColor: body.preferences.customColor }
+          : {}),
+      };
+    }
+
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile updated successfully",
+      user: sanitizeUser(user),
+    });
+  } catch (error) {
+    if (error.name === "ValidationError") {
+      const firstMsg = Object.values(error.errors || {})[0]?.message;
+      return res
+        .status(400)
+        .json({ success: false, message: firstMsg || error.message });
+    }
     return res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -315,6 +827,134 @@ export const listPatients = async (req, res) => {
 };
 
 /**
+ * GET /api/users/profile (Authenticated own profile)
+ */
+export const getOwnProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select("-password");
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+    return res.status(200).json({ success: true, user: sanitizeUser(user) });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * PUT/PATCH /api/users/profile (Authenticated own profile)
+ * Allows updating own address, age, dob, gender, name, phone, preferences.
+ * Blocks/ignores attempts to mutate uhid or role.
+ */
+export const updateOwnProfile = async (req, res) => {
+  try {
+    const body = req.body || {};
+
+    if (
+      (body.role !== undefined && body.role !== req.user.role) ||
+      (body.uhid !== undefined && body.uhid !== req.user.uhid)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden: Cannot modify role or UHID",
+      });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+
+    if (body.name !== undefined) {
+      const cleanName = normalizeName(body.name);
+      if (!isValidName(cleanName)) {
+        return res
+          .status(400)
+          .json({ success: false, message: NAME_ERROR_MSG });
+      }
+      user.name = cleanName;
+    }
+
+    if (body.phone !== undefined && String(body.phone).trim() !== "") {
+      const cleanPhone = normalizePhone(body.phone);
+      if (!isValidIndianPhone(cleanPhone)) {
+        return res
+          .status(400)
+          .json({ success: false, message: PHONE_ERROR_MSG });
+      }
+      if (cleanPhone !== user.phone) {
+        const dup = await User.findOne({
+          phone: cleanPhone,
+          _id: { $ne: user._id },
+        });
+        if (dup) {
+          return res.status(409).json({
+            success: false,
+            message:
+              "Poka-Yoke Duplicate Alert: Phone number already registered",
+          });
+        }
+        user.phone = cleanPhone;
+      }
+    }
+
+    if (body.address !== undefined) {
+      user.address =
+        typeof body.address === "string"
+          ? JSON.parse(body.address)
+          : body.address;
+    }
+    if (body.age !== undefined && body.age !== null && body.age !== "") {
+      const numAge = Number(body.age);
+      if (Number.isNaN(numAge) || numAge < 0 || numAge > 130) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Enter a valid age (0-130)" });
+      }
+      user.age = numAge;
+    }
+    if (body.dob !== undefined) user.dob = body.dob;
+    if (body.gender !== undefined) user.gender = body.gender;
+    if (body.bloodGroup !== undefined) user.bloodGroup = body.bloodGroup;
+
+    if (body.preferences && typeof body.preferences === "object") {
+      user.preferences = {
+        ...user.preferences,
+        ...(typeof body.preferences.darkMode === "boolean"
+          ? { darkMode: body.preferences.darkMode }
+          : {}),
+        ...(typeof body.preferences.theme === "string"
+          ? { theme: body.preferences.theme }
+          : {}),
+        ...(typeof body.preferences.customColor === "string"
+          ? { customColor: body.preferences.customColor }
+          : {}),
+      };
+    }
+
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile updated successfully",
+      user: sanitizeUser(user),
+    });
+  } catch (error) {
+    if (error.name === "ValidationError") {
+      const firstMsg = Object.values(error.errors || {})[0]?.message;
+      return res
+        .status(400)
+        .json({ success: false, message: firstMsg || error.message });
+    }
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
  * GET /api/patients/:id
  * Patient can only read own profile; Admin/Receptionist/Doctor allowed.
  */
@@ -338,6 +978,134 @@ export const getPatientById = async (req, res) => {
     }
     return res.status(200).json({ success: true, patient });
   } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * GET /api/users/profile (Authenticated own profile)
+ */
+export const getOwnProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select("-password");
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+    return res.status(200).json({ success: true, user: sanitizeUser(user) });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * PUT/PATCH /api/users/profile (Authenticated own profile)
+ * Allows updating own address, age, dob, gender, name, phone, preferences.
+ * Blocks/ignores attempts to mutate uhid or role.
+ */
+export const updateOwnProfile = async (req, res) => {
+  try {
+    const body = req.body || {};
+
+    if (
+      (body.role !== undefined && body.role !== req.user.role) ||
+      (body.uhid !== undefined && body.uhid !== req.user.uhid)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden: Cannot modify role or UHID",
+      });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+
+    if (body.name !== undefined) {
+      const cleanName = normalizeName(body.name);
+      if (!isValidName(cleanName)) {
+        return res
+          .status(400)
+          .json({ success: false, message: NAME_ERROR_MSG });
+      }
+      user.name = cleanName;
+    }
+
+    if (body.phone !== undefined && String(body.phone).trim() !== "") {
+      const cleanPhone = normalizePhone(body.phone);
+      if (!isValidIndianPhone(cleanPhone)) {
+        return res
+          .status(400)
+          .json({ success: false, message: PHONE_ERROR_MSG });
+      }
+      if (cleanPhone !== user.phone) {
+        const dup = await User.findOne({
+          phone: cleanPhone,
+          _id: { $ne: user._id },
+        });
+        if (dup) {
+          return res.status(409).json({
+            success: false,
+            message:
+              "Poka-Yoke Duplicate Alert: Phone number already registered",
+          });
+        }
+        user.phone = cleanPhone;
+      }
+    }
+
+    if (body.address !== undefined) {
+      user.address =
+        typeof body.address === "string"
+          ? JSON.parse(body.address)
+          : body.address;
+    }
+    if (body.age !== undefined && body.age !== null && body.age !== "") {
+      const numAge = Number(body.age);
+      if (Number.isNaN(numAge) || numAge < 0 || numAge > 130) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Enter a valid age (0-130)" });
+      }
+      user.age = numAge;
+    }
+    if (body.dob !== undefined) user.dob = body.dob;
+    if (body.gender !== undefined) user.gender = body.gender;
+    if (body.bloodGroup !== undefined) user.bloodGroup = body.bloodGroup;
+
+    if (body.preferences && typeof body.preferences === "object") {
+      user.preferences = {
+        ...user.preferences,
+        ...(typeof body.preferences.darkMode === "boolean"
+          ? { darkMode: body.preferences.darkMode }
+          : {}),
+        ...(typeof body.preferences.theme === "string"
+          ? { theme: body.preferences.theme }
+          : {}),
+        ...(typeof body.preferences.customColor === "string"
+          ? { customColor: body.preferences.customColor }
+          : {}),
+      };
+    }
+
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile updated successfully",
+      user: sanitizeUser(user),
+    });
+  } catch (error) {
+    if (error.name === "ValidationError") {
+      const firstMsg = Object.values(error.errors || {})[0]?.message;
+      return res
+        .status(400)
+        .json({ success: false, message: firstMsg || error.message });
+    }
     return res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -428,6 +1196,134 @@ export const registerPatientByStaff = async (req, res) => {
         success: false,
         message: "Poka-Yoke Duplicate Alert: Duplicate email or phone",
       });
+    }
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * GET /api/users/profile (Authenticated own profile)
+ */
+export const getOwnProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select("-password");
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+    return res.status(200).json({ success: true, user: sanitizeUser(user) });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * PUT/PATCH /api/users/profile (Authenticated own profile)
+ * Allows updating own address, age, dob, gender, name, phone, preferences.
+ * Blocks/ignores attempts to mutate uhid or role.
+ */
+export const updateOwnProfile = async (req, res) => {
+  try {
+    const body = req.body || {};
+
+    if (
+      (body.role !== undefined && body.role !== req.user.role) ||
+      (body.uhid !== undefined && body.uhid !== req.user.uhid)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden: Cannot modify role or UHID",
+      });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+
+    if (body.name !== undefined) {
+      const cleanName = normalizeName(body.name);
+      if (!isValidName(cleanName)) {
+        return res
+          .status(400)
+          .json({ success: false, message: NAME_ERROR_MSG });
+      }
+      user.name = cleanName;
+    }
+
+    if (body.phone !== undefined && String(body.phone).trim() !== "") {
+      const cleanPhone = normalizePhone(body.phone);
+      if (!isValidIndianPhone(cleanPhone)) {
+        return res
+          .status(400)
+          .json({ success: false, message: PHONE_ERROR_MSG });
+      }
+      if (cleanPhone !== user.phone) {
+        const dup = await User.findOne({
+          phone: cleanPhone,
+          _id: { $ne: user._id },
+        });
+        if (dup) {
+          return res.status(409).json({
+            success: false,
+            message:
+              "Poka-Yoke Duplicate Alert: Phone number already registered",
+          });
+        }
+        user.phone = cleanPhone;
+      }
+    }
+
+    if (body.address !== undefined) {
+      user.address =
+        typeof body.address === "string"
+          ? JSON.parse(body.address)
+          : body.address;
+    }
+    if (body.age !== undefined && body.age !== null && body.age !== "") {
+      const numAge = Number(body.age);
+      if (Number.isNaN(numAge) || numAge < 0 || numAge > 130) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Enter a valid age (0-130)" });
+      }
+      user.age = numAge;
+    }
+    if (body.dob !== undefined) user.dob = body.dob;
+    if (body.gender !== undefined) user.gender = body.gender;
+    if (body.bloodGroup !== undefined) user.bloodGroup = body.bloodGroup;
+
+    if (body.preferences && typeof body.preferences === "object") {
+      user.preferences = {
+        ...user.preferences,
+        ...(typeof body.preferences.darkMode === "boolean"
+          ? { darkMode: body.preferences.darkMode }
+          : {}),
+        ...(typeof body.preferences.theme === "string"
+          ? { theme: body.preferences.theme }
+          : {}),
+        ...(typeof body.preferences.customColor === "string"
+          ? { customColor: body.preferences.customColor }
+          : {}),
+      };
+    }
+
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile updated successfully",
+      user: sanitizeUser(user),
+    });
+  } catch (error) {
+    if (error.name === "ValidationError") {
+      const firstMsg = Object.values(error.errors || {})[0]?.message;
+      return res
+        .status(400)
+        .json({ success: false, message: firstMsg || error.message });
     }
     return res.status(500).json({ success: false, message: error.message });
   }
