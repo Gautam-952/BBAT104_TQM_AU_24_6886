@@ -151,17 +151,14 @@ const MyAppointments = () => {
               <div></div>
               <div className="flex flex-col gap-2 justify-end">
                 {!item.cancelled && item.payment && !item.isCompleted && (
-                  <button className="sm:min-w-48 py-2 border rounded text-stone-500 bg-indigo-50 cursor-auto">
+                  <span className="sm:min-w-48 py-2 text-center border border-emerald-300 rounded text-emerald-600 bg-emerald-50 text-sm font-medium">
                     Paid
-                  </button>
+                  </span>
                 )}
                 {!item.cancelled && !item.payment && !item.isCompleted && (
-                  <button
-                    onClick={() => appointmentRazorpay(item._id)}
-                    className="text-md text-stone-500 text-center sm:min-w-48 py-2 border rounded hover:bg-primary hover:text-white transition-all duration-300"
-                  >
-                    Pay Online
-                  </button>
+                  <span className="sm:min-w-48 py-2 text-center border border-amber-300 rounded text-amber-600 bg-amber-50 text-sm font-medium">
+                    Payment Pending
+                  </span>
                 )}
                 {!item.cancelled && !item.isCompleted && (
                   <button

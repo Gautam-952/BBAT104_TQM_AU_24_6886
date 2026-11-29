@@ -22,10 +22,13 @@ billingRouter.get(
   authorizeRoles("Admin", "Receptionist", "Patient"),
   getBillById
 );
-billingRouter.post("/", authorizeRoles("Admin", "Receptionist"), createBill);
-billingRouter.put(
+
+// Only Receptionist or Admin can create bills and process/collect payments
+billingRouter.post("/", authorizeRoles("Receptionist", "Admin"), createBill);
+billingRouter.put("/:id/pay", authorizeRoles("Receptionist", "Admin"), payBill);
+billingRouter.patch(
   "/:id/pay",
-  authorizeRoles("Admin", "Receptionist", "Patient"),
+  authorizeRoles("Receptionist", "Admin"),
   payBill
 );
 

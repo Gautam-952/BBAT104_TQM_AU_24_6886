@@ -114,9 +114,13 @@ export const authorizeRoles = (...allowedRoles) => {
       });
     }
     if (!allowedRoles.includes(req.user.role)) {
+      const isBillingPay =
+        req.baseUrl === "/api/billing" && req.path.endsWith("/pay");
       return res.status(403).json({
         success: false,
-        message: `Forbidden: Role '${req.user.role}' is not permitted to perform this action`,
+        message: isBillingPay
+          ? "Forbidden: Only Receptionist or Admin can process payments"
+          : `Forbidden: Role '${req.user.role}' is not permitted to perform this action`,
       });
     }
     next();

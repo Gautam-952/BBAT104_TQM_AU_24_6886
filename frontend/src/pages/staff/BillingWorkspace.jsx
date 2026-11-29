@@ -7,7 +7,7 @@ import { toast } from "react-toastify";
 const BillingWorkspace = () => {
   const { userData, currencySymbol } = useContext(AppContext);
   const role = userData?.role;
-  const canCreate = role === "Receptionist" || role === "Admin";
+  const canProcessBilling = role === "Receptionist" || role === "Admin";
 
   const [bills, setBills] = useState([]);
   const [summary, setSummary] = useState({
@@ -36,7 +36,7 @@ const BillingWorkspace = () => {
         setBills(data.bills);
         setSummary(data.summary);
       }
-      if (canCreate) {
+      if (canProcessBilling) {
         const patRes = await api.get("/api/patients");
         if (patRes.data.success) setPatients(patRes.data.patients);
       }
@@ -146,7 +146,7 @@ const BillingWorkspace = () => {
       </div>
 
       {/* Generate Bill Form (Receptionist & Admin) */}
-      {canCreate && (
+      {canProcessBilling && (
         <form
           onSubmit={handleCreateBill}
           className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
@@ -208,7 +208,9 @@ const BillingWorkspace = () => {
               <th className="py-3 px-4">Items</th>
               <th className="py-3 px-4">Amount</th>
               <th className="py-3 px-4">Status</th>
-              <th className="py-3 px-4">Action</th>
+              <th className="py-3 px-4">
+                {canProcessBilling ? "Action" : "Receipt Details"}
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -252,17 +254,26 @@ const BillingWorkspace = () => {
                   </td>
                   <td className="py-3 px-4">
                     {b.status === "Pending" ? (
-                      <button
-                        type="button"
-                        onClick={() => handlePay(b._id)}
-                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-primary text-white text-xs font-medium hover:opacity-90"
-                      >
-                        <CheckCircle className="w-3.5 h-3.5" />
-                        Mark Paid
-                      </button>
+                      canProcessBilling ? (
+                        <button
+                          type="button"
+                          onClick={() => handlePay(b._id)}
+                          className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-primary text-white text-xs font-medium hover:opacity-90"
+                        >
+                          <CheckCircle className="w-3.5 h-3.5" />
+                          Collect Payment
+                        </button>
+                      ) : (
+                        <span className="text-xs text-slate-500 dark:text-slate-400">
+                          Pay at Reception Desk
+                        </span>
+                      )
                     ) : (
-                      <span className="text-xs text-slate-400">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
                         {b.paymentMethod || "Settled"}
+                        {b.paidAt
+                          ? ` · ${new Date(b.paidAt).toLocaleDateString()}`
+                          : ""}
                       </span>
                     )}
                   </td>

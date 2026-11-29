@@ -124,24 +124,22 @@ export const createBill = async (req, res) => {
 };
 
 /**
- * PUT /api/billing/:id/pay (Receptionist, Admin, or Patient for own bill)
+ * PUT/PATCH /api/billing/:id/pay (Receptionist, Admin only)
  */
 export const payBill = async (req, res) => {
   try {
+    if (!["Receptionist", "Admin"].includes(req.user.role)) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden: Only Receptionist or Admin can process payments",
+      });
+    }
+
     const bill = await Bill.findById(req.params.id);
     if (!bill) {
       return res
         .status(404)
         .json({ success: false, message: "Bill not found" });
-    }
-    if (
-      req.user.role === "Patient" &&
-      String(bill.patientId) !== req.user.id
-    ) {
-      return res.status(403).json({
-        success: false,
-        message: "Forbidden: Cannot pay another patient's bill",
-      });
     }
     if (bill.status === "Cancelled") {
       return res.status(400).json({
