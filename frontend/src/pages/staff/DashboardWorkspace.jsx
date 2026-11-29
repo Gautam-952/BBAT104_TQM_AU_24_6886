@@ -250,33 +250,82 @@ const DashboardWorkspace = () => {
       )}
 
       {role === "Patient" && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <KpiCard
-            title="Total Visits"
-            value={kpis.totalAppointments ?? 0}
-            icon={Activity}
-            onClick={() => navigate("/my-appointments")}
-          />
-          <KpiCard
-            title="Upcoming Visits"
-            value={kpis.upcomingAppointments ?? 0}
-            icon={CalendarDays}
-            onClick={() => navigate("/my-appointments")}
-          />
-          <KpiCard
-            title="My Prescriptions"
-            value={kpis.prescriptions ?? 0}
-            icon={FileText}
-            onClick={() => navigate("/patient/consultations")}
-          />
-          <KpiCard
-            title="Pending Bills"
-            value={`${currencySymbol}${kpis.pendingBillsTotal ?? 0}`}
-            icon={IndianRupee}
-            subtitle={`${kpis.pendingBillsCount ?? 0} unpaid invoice(s)`}
-            onClick={() => navigate("/patient/billing")}
-          />
-        </div>
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <KpiCard
+              title="Total Visits"
+              value={kpis.totalAppointments ?? 0}
+              icon={Activity}
+              onClick={() => navigate("/my-appointments")}
+            />
+            <KpiCard
+              title="Upcoming Visits"
+              value={kpis.upcomingAppointments ?? 0}
+              icon={CalendarDays}
+              onClick={() => navigate("/my-appointments")}
+            />
+            <KpiCard
+              title="My Prescriptions"
+              value={kpis.prescriptions ?? 0}
+              icon={FileText}
+              onClick={() => navigate("/patient/consultations")}
+            />
+            <KpiCard
+              title="Pending Bills"
+              value={kpis.pendingBillsCount ?? 0}
+              icon={IndianRupee}
+              subtitle={`${currencySymbol}${kpis.pendingBillsTotal ?? 0} total due`}
+              onClick={() => navigate("/patient/billing")}
+            />
+          </div>
+
+          {/* Next Upcoming Appointment Card + UHID Badge */}
+          {(() => {
+            const nextAppt = latestAppointments.find(
+              (a) => !a.cancelled && !a.isCompleted
+            );
+            return (
+              <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary">
+                      Upcoming Appointment
+                    </span>
+                    {userData?.uhid && (
+                      <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-primary/10 text-primary">
+                        {userData.uhid}
+                      </span>
+                    )}
+                  </div>
+                  {nextAppt ? (
+                    <div className="mt-1.5">
+                      <p className="text-lg font-bold text-slate-900 dark:text-white">
+                        {nextAppt.docData?.name} · {nextAppt.docData?.speciality}
+                      </p>
+                      <p className="text-sm text-slate-500 dark:text-slate-400">
+                        {nextAppt.slotDate?.replace(/_/g, "/")} at{" "}
+                        {nextAppt.slotTime} ({nextAppt.status || "Scheduled"})
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                      No upcoming appointments scheduled. Book a consultation slot below.
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(nextAppt ? "/my-appointments" : "/doctors")
+                  }
+                  className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:opacity-90 shrink-0"
+                >
+                  {nextAppt ? "View My Appointments" : "Book Appointment"}
+                </button>
+              </div>
+            );
+          })()}
+        </>
       )}
 
       {/* Recent Appointments Feed with Quick Search Filter */}

@@ -71,18 +71,16 @@ const Appointments = () => {
 
         const slotDate = day + "_" + month + "_" + year;
         const slotTime = formattedTime;
-        const isSlotAvailable =
-          docInfo.slots_booked[slotDate] &&
-          docInfo.slots_booked[slotDate].includes(slotTime)
-            ? false
-            : true;
+        const isBooked = Boolean(
+          docInfo.slots_booked?.[slotDate] &&
+            docInfo.slots_booked[slotDate].includes(slotTime)
+        );
 
-        if (isSlotAvailable) {
-          timeSlots.push({
-            datetime: new Date(currentDate),
-            time: formattedTime,
-          });
-        }
+        timeSlots.push({
+          datetime: new Date(currentDate),
+          time: formattedTime,
+          isBooked,
+        });
 
         currentDate.setMinutes(currentDate.getMinutes() + 30);
       }
@@ -211,19 +209,24 @@ const Appointments = () => {
               ))}
           </div>
           <div className="flex items-center gap-3 w-full overflow-x-scroll mt-4">
-            {docSlots.length &&
-              docSlots[slotIndex].map((item, index) => (
-                <p
-                  onClick={() => setSlotTime(item.time)}
-                  className={`text-sm font-light flex-shrink-0 px-5 py-2 rounded-full cursor-pointer ${
-                    item.time === slotTime
-                      ? "bg-primary text-white"
-                      : "text-gray-400 border border-gray-300"
+            {docSlots.length > 0 &&
+              docSlots[slotIndex]?.map((item, index) => (
+                <button
+                  type="button"
+                  disabled={item.isBooked}
+                  onClick={() => !item.isBooked && setSlotTime(item.time)}
+                  className={`text-sm font-light flex-shrink-0 px-5 py-2 rounded-full transition ${
+                    item.isBooked
+                      ? "bg-rose-50 dark:bg-rose-950/40 text-rose-400 border border-rose-200 dark:border-rose-800 cursor-not-allowed line-through"
+                      : item.time === slotTime
+                      ? "bg-primary text-white cursor-pointer"
+                      : "text-gray-500 dark:text-slate-300 border border-gray-300 dark:border-slate-700 cursor-pointer hover:border-primary"
                   }`}
                   key={index}
                 >
                   {item.time.toLowerCase()}
-                </p>
+                  {item.isBooked ? " (Booked)" : ""}
+                </button>
               ))}
           </div>
           <button

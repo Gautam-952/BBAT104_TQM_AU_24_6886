@@ -26,7 +26,9 @@ const BillingWorkspace = () => {
 
   const loadBills = async () => {
     try {
-      const { data } = await api.get("/api/billing", {
+      const endpoint =
+        role === "Patient" ? "/api/billing/my" : "/api/billing";
+      const { data } = await api.get(endpoint, {
         params: {
           ...(statusFilter !== "All" ? { status: statusFilter } : {}),
           ...(search ? { search } : {}),

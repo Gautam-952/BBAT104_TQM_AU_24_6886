@@ -27,7 +27,10 @@ const ConsultationsWorkspace = () => {
 
   const loadData = async () => {
     try {
-      const { data } = await api.get("/api/consultations", {
+      const endpoint = isDoctor
+        ? "/api/consultations"
+        : "/api/consultations/my";
+      const { data } = await api.get(endpoint, {
         params: search ? { search } : {},
       });
       if (data.success) setConsultations(data.consultations);

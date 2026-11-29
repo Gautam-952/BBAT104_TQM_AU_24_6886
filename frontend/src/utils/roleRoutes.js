@@ -30,13 +30,12 @@ export const ROLE_TABS = {
     { to: "/reception/calendar", label: "Calendar" },
   ],
   Patient: [
-    { to: "/patient/dashboard", label: "Dashboard" },
-    { to: "/doctors", label: "Doctors" },
+    { to: "/patient/dashboard", label: "Dashboard Overview" },
+    { to: "/doctors", label: "Book Appointment" },
     { to: "/my-appointments", label: "My Appointments" },
-    { to: "/patient/consultations", label: "Prescriptions" },
+    { to: "/patient/consultations", label: "My Prescriptions" },
     { to: "/patient/billing", label: "My Bills" },
-    { to: "/patient/calendar", label: "Calendar" },
-    { to: "/my-profile", label: "Profile" },
+    { to: "/my-profile", label: "My Profile" },
   ],
 };
 
