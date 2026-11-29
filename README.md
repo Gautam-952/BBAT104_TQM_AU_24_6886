@@ -16,7 +16,7 @@
 | **Assigned Quality Goal** | **Q03 – Improve Usability** |
 | **5 Mandatory Q03 Features** | 1. Dark Mode, 2. Custom Themes, 3. Dashboard Overview, 4. Search Filters, 5. Calendar |
 | **Core TQM Objective** | Reduce patient wait times, prevent record duplication, and improve staff navigation efficiency |
-| **Technology Stack** | Python 3.x, SQLite3 (`database/hospital.db`), Pytest, Tkinter GUI (`main.py`) |
+| **Technology Stack** | **MERN Stack (Unified Single-Port):** Node.js, Express, MongoDB/Mongoose (`backend/`, port `4000`), React + Vite + Tailwind CSS (`frontend/`, port `5173`), JWT + Bcrypt RBAC · *Legacy Review 1/2 Desktop Prototype:* Python 3.x, SQLite3 (`app/`, `main.py`) |
 
 ---
 
@@ -213,6 +213,49 @@ pytest -v
 | **Review 2: Q03.5 Calendar** | Daily/Weekly/Monthly calendar & slot conflict prevention | ✅ Complete |
 | **Review 2: Working GUI** | Full 7-tab Tkinter interface with live theme switching | ✅ Complete |
 | **Review 2: Test Suite** | 25+ automated pytest tests in `tests/` with 0 failures | ✅ Complete |
+
+---
+
+## 9. Unified Single-Port MERN Architecture (4-Role JWT & Frozen RBAC)
+
+The web application runs as a **single unified React frontend** (`http://localhost:5173`) backed by an Express + MongoDB REST API (`http://localhost:4000`), consolidated around one `/login` entry point.
+
+### Single Entry Flow (`/login` → Role-Based Workspace)
+All 4 roles authenticate through `frontend/src/pages/Login.jsx` (with **One-Click Demo Login** buttons) and are automatically redirected to their permitted workspace via `ProtectedRoute`:
+
+| Role | Demo Credentials | Landing Route | Permitted Capabilities | Blocked (HTTP `403`) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Admin** | `admin@hms.com` / `admin123` | `/admin/dashboard` | User & role provisioning, doctor management, master appointments, KPIs, billing overview | `POST/PUT /api/consultations` (clinical notes & Rx) |
+| **Doctor** | `doctor@hms.com` / `doctor123` | `/doctor/dashboard` | Own assigned appointments, patient medical history, `POST/PUT /api/consultations` | User management (`/api/users`), Billing (`/api/billing`) |
+| **Receptionist** | `reception@hms.com` / `reception123` | `/reception/dashboard` | Patient registration (Auto-UHID), booking & check-in, billing & payments | Clinical notes/Rx (`/api/consultations`), User management |
+| **Patient** | `patient@hms.com` / `patient123` | `/patient/dashboard` | Own appointments, doctor directory, own prescriptions & bills | Viewing/editing any other patient's data |
+
+### Key Integrity & Q03 Usability Controls
+- **Auto-UHID (`backend/models/User.js`):** Public registration (`POST /api/auth/register`) strictly defaults to `Patient` and auto-generates a unique `UHID-2026-XXXX` identifier.
+- **Poka-Yoke Protections:** Unique phone/email duplicate checks on registration and double-booking conflict rejection (`409 Conflict`) when a doctor already has an active slot.
+- **5 Q03 Usability Features (`frontend/src/pages/staff/`):** Dark Mode toggle, 4 Custom Medical Themes + hex validator, Role-Scoped Dashboard KPIs, Multi-Criteria Search Filters, and Daily/Weekly/Monthly Calendar View.
+
+### Running the Unified MERN App
+```bash
+# 1. Start Backend API (port 4000 — auto-seeds the 4 demo accounts)
+cd backend
+npm install
+npm start
+
+# 2. Start Unified Single-Port Frontend (http://localhost:5173)
+cd frontend
+npm install
+npm run dev
+```
+
+### Automated Verification
+```bash
+# Backend JWT, Auto-UHID, Frozen RBAC & Poka-Yoke tests
+cd backend && npm test
+
+# Frontend production bundle check
+cd frontend && npm run build
+```
 
 ---
 

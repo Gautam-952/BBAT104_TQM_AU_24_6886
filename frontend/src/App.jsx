@@ -8,18 +8,20 @@ import MyProfile from "./pages/MyProfile.jsx";
 import Login from "./pages/Login.jsx";
 import Contact from "./pages/Contact.jsx";
 import Appointments from "./pages/Appointments.jsx";
-import DashboardWorkspace from "./pages/DashboardWorkspace.jsx";
-import CalendarView from "./pages/CalendarView.jsx";
-import ConsultationsWorkspace from "./pages/ConsultationsWorkspace.jsx";
-import BillingWorkspace from "./pages/BillingWorkspace.jsx";
-import UsersManagement from "./pages/UsersManagement.jsx";
-import PatientsWorkspace from "./pages/PatientsWorkspace.jsx";
-import AppointmentsWorkspace from "./pages/AppointmentsWorkspace.jsx";
+import DashboardWorkspace from "./pages/staff/DashboardWorkspace.jsx";
+import CalendarView from "./pages/staff/CalendarView.jsx";
+import ConsultationsWorkspace from "./pages/staff/ConsultationsWorkspace.jsx";
+import BillingWorkspace from "./pages/staff/BillingWorkspace.jsx";
+import UsersManagement from "./pages/staff/UsersManagement.jsx";
+import PatientsWorkspace from "./pages/staff/PatientsWorkspace.jsx";
+import AppointmentsWorkspace from "./pages/staff/AppointmentsWorkspace.jsx";
+import DoctorsManagement from "./pages/staff/DoctorsManagement.jsx";
 import Navbar from "./components/Navbar.jsx";
 import Footer from "./components/Footer.jsx";
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { AppContext } from "./context/AppContext.jsx";
+import { ROLE_HOME } from "./utils/roleRoutes.js";
 
 const ProtectedRoute = ({ allowedRoles, children }) => {
   const { token, userData } = useContext(AppContext);
@@ -49,12 +51,19 @@ const ProtectedRoute = ({ allowedRoles, children }) => {
   return children;
 };
 
+const RoleRedirect = () => {
+  const { token, userData } = useContext(AppContext);
+  if (!token || !userData?.role) return <Navigate to="/login" replace />;
+  return <Navigate to={ROLE_HOME[userData.role] || "/patient/dashboard"} replace />;
+};
+
 const App = () => {
   return (
     <div className="min-h-screen mx-4 sm:mx-[8%] transition-colors">
       <ToastContainer position="top-right" autoClose={3000} />
       <Navbar />
       <Routes>
+        {/* Public & Unified Entry Routes */}
         <Route path="/" element={<Home />} />
         <Route path="/login" element={<Login />} />
         <Route path="/doctors" element={<Doctors />} />
@@ -62,49 +71,25 @@ const App = () => {
         <Route path="/about" element={<About />} />
         <Route path="/contact" element={<Contact />} />
 
-        {/* Authenticated Role Workspaces + 5 Q03 Usability Features */}
+        {/* Admin Role Routes */}
         <Route
-          path="/dashboard"
+          path="/admin/dashboard"
           element={
-            <ProtectedRoute allowedRoles={["Admin", "Doctor", "Receptionist", "Patient"]}>
+            <ProtectedRoute allowedRoles={["Admin"]}>
               <DashboardWorkspace />
             </ProtectedRoute>
           }
         />
         <Route
-          path="/calendar"
+          path="/admin/appointments"
           element={
-            <ProtectedRoute allowedRoles={["Admin", "Doctor", "Receptionist", "Patient"]}>
-              <CalendarView />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/workspace/appointments"
-          element={
-            <ProtectedRoute allowedRoles={["Admin", "Doctor", "Receptionist", "Patient"]}>
+            <ProtectedRoute allowedRoles={["Admin"]}>
               <AppointmentsWorkspace />
             </ProtectedRoute>
           }
         />
         <Route
-          path="/consultations"
-          element={
-            <ProtectedRoute allowedRoles={["Doctor", "Patient"]}>
-              <ConsultationsWorkspace />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/billing"
-          element={
-            <ProtectedRoute allowedRoles={["Admin", "Receptionist", "Patient"]}>
-              <BillingWorkspace />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/users"
+          path="/admin/users"
           element={
             <ProtectedRoute allowedRoles={["Admin"]}>
               <UsersManagement />
@@ -112,20 +97,128 @@ const App = () => {
           }
         />
         <Route
-          path="/patients"
+          path="/admin/doctors"
           element={
-            <ProtectedRoute allowedRoles={["Admin", "Receptionist", "Doctor"]}>
-              <PatientsWorkspace />
+            <ProtectedRoute allowedRoles={["Admin"]}>
+              <DoctorsManagement />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/billing"
+          element={
+            <ProtectedRoute allowedRoles={["Admin"]}>
+              <BillingWorkspace />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/calendar"
+          element={
+            <ProtectedRoute allowedRoles={["Admin"]}>
+              <CalendarView />
             </ProtectedRoute>
           }
         />
 
-        {/* Patient Portal Routes */}
+        {/* Doctor Role Routes */}
         <Route
-          path="/my-profile"
+          path="/doctor/dashboard"
           element={
-            <ProtectedRoute allowedRoles={["Patient", "Admin", "Doctor", "Receptionist"]}>
-              <MyProfile />
+            <ProtectedRoute allowedRoles={["Doctor"]}>
+              <DashboardWorkspace />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/doctor/appointments"
+          element={
+            <ProtectedRoute allowedRoles={["Doctor"]}>
+              <AppointmentsWorkspace />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/doctor/consultations"
+          element={
+            <ProtectedRoute allowedRoles={["Doctor"]}>
+              <ConsultationsWorkspace />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/doctor/patients"
+          element={
+            <ProtectedRoute allowedRoles={["Doctor"]}>
+              <PatientsWorkspace />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/doctor/calendar"
+          element={
+            <ProtectedRoute allowedRoles={["Doctor"]}>
+              <CalendarView />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Receptionist Role Routes */}
+        <Route
+          path="/reception/dashboard"
+          element={
+            <ProtectedRoute allowedRoles={["Receptionist"]}>
+              <DashboardWorkspace />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/reception/patients"
+          element={
+            <ProtectedRoute allowedRoles={["Receptionist"]}>
+              <PatientsWorkspace />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/reception/appointments"
+          element={
+            <ProtectedRoute allowedRoles={["Receptionist"]}>
+              <AppointmentsWorkspace />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/reception/billing"
+          element={
+            <ProtectedRoute allowedRoles={["Receptionist"]}>
+              <BillingWorkspace />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/reception/doctors"
+          element={
+            <ProtectedRoute allowedRoles={["Receptionist"]}>
+              <Doctors />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/reception/calendar"
+          element={
+            <ProtectedRoute allowedRoles={["Receptionist"]}>
+              <CalendarView />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Patient Role Routes */}
+        <Route
+          path="/patient/dashboard"
+          element={
+            <ProtectedRoute allowedRoles={["Patient"]}>
+              <DashboardWorkspace />
             </ProtectedRoute>
           }
         />
@@ -138,6 +231,38 @@ const App = () => {
           }
         />
         <Route
+          path="/patient/consultations"
+          element={
+            <ProtectedRoute allowedRoles={["Patient"]}>
+              <ConsultationsWorkspace />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/patient/billing"
+          element={
+            <ProtectedRoute allowedRoles={["Patient"]}>
+              <BillingWorkspace />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/patient/calendar"
+          element={
+            <ProtectedRoute allowedRoles={["Patient"]}>
+              <CalendarView />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/my-profile"
+          element={
+            <ProtectedRoute allowedRoles={["Patient", "Admin", "Doctor", "Receptionist"]}>
+              <MyProfile />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/appointment/:docId"
           element={
             <ProtectedRoute allowedRoles={["Patient", "Receptionist", "Admin"]}>
@@ -145,6 +270,10 @@ const App = () => {
             </ProtectedRoute>
           }
         />
+
+        {/* Legacy / Generic Redirects */}
+        <Route path="/dashboard" element={<RoleRedirect />} />
+        <Route path="*" element={<RoleRedirect />} />
       </Routes>
       <Footer />
     </div>

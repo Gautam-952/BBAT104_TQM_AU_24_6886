@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { UserPlus, Users, Search, Trash2 } from "lucide-react";
-import api from "../api/axiosClient.js";
+import api from "../../api/axiosClient.js";
 import { toast } from "react-toastify";
 
 const UsersManagement = () => {

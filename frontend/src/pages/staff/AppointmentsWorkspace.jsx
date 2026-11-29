@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useState } from "react";
 import { CalendarCheck, CheckCircle2, Search, UserCheck, XCircle } from "lucide-react";
-import api from "../api/axiosClient.js";
-import { AppContext } from "../context/AppContext.jsx";
+import api from "../../api/axiosClient.js";
+import { AppContext } from "../../context/AppContext.jsx";
 import { toast } from "react-toastify";
 
 const TIME_SLOTS = [

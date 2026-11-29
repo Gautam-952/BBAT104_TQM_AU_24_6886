@@ -4,6 +4,7 @@ import { ShieldCheck, Stethoscope, ClipboardList, UserCheck } from "lucide-react
 import { AppContext } from "../context/AppContext.jsx";
 import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
+import { ROLE_HOME } from "../utils/roleRoutes.js";
 
 const DEMO_ACCOUNTS = [
   {
@@ -65,12 +66,15 @@ const Login = () => {
     event.preventDefault();
     setSubmitting(true);
     try {
+      let loggedUser;
       if (state === "Sign Up") {
-        await registerPatient({ name, email, password, phone });
+        loggedUser = await registerPatient({ name, email, password, phone });
       } else {
-        await loginWithCredentials(email, password);
+        loggedUser = await loginWithCredentials(email, password);
       }
-      navigate("/dashboard");
+      navigate(ROLE_HOME[loggedUser?.role] || "/patient/dashboard", {
+        replace: true,
+      });
     } catch (error) {
       const msg =
         error.response?.data?.message || error.message || "Authentication failed";
@@ -85,8 +89,13 @@ const Login = () => {
     setEmail(account.email);
     setPassword(account.password);
     try {
-      await loginWithCredentials(account.email, account.password);
-      navigate("/dashboard");
+      const loggedUser = await loginWithCredentials(
+        account.email,
+        account.password
+      );
+      navigate(ROLE_HOME[loggedUser?.role] || "/patient/dashboard", {
+        replace: true,
+      });
     } catch (error) {
       const msg =
         error.response?.data?.message || error.message || "Demo login failed";
@@ -97,8 +106,10 @@ const Login = () => {
   };
 
   useEffect(() => {
-    if (token && userData) {
-      navigate("/dashboard");
+    if (token && userData?.role) {
+      navigate(ROLE_HOME[userData.role] || "/patient/dashboard", {
+        replace: true,
+      });
     }
   }, [token, userData, navigate]);
 

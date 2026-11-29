@@ -10,8 +10,9 @@ import {
   Clock,
   CheckCircle2,
 } from "lucide-react";
-import api from "../api/axiosClient.js";
-import { AppContext } from "../context/AppContext.jsx";
+import api from "../../api/axiosClient.js";
+import { AppContext } from "../../context/AppContext.jsx";
+import { getRoleRoute } from "../../utils/roleRoutes.js";
 import { toast } from "react-toastify";
 
 const KpiCard = ({ title, value, icon: Icon, subtitle, onClick }) => (
@@ -109,7 +110,7 @@ const DashboardWorkspace = () => {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => navigate("/calendar")}
+            onClick={() => navigate(getRoleRoute(role, "calendar"))}
             className="px-4 py-2 rounded-lg border border-primary text-primary text-sm font-medium hover:bg-primary/10 transition"
           >
             Open Calendar View
@@ -126,7 +127,7 @@ const DashboardWorkspace = () => {
           {role === "Doctor" && (
             <button
               type="button"
-              onClick={() => navigate("/consultations")}
+              onClick={() => navigate("/doctor/consultations")}
               className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:opacity-90 transition"
             >
               Write Consultation / Rx
@@ -135,7 +136,7 @@ const DashboardWorkspace = () => {
           {role === "Receptionist" && (
             <button
               type="button"
-              onClick={() => navigate("/patients")}
+              onClick={() => navigate("/reception/patients")}
               className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:opacity-90 transition"
             >
               Register Patient (UHID)
@@ -144,7 +145,7 @@ const DashboardWorkspace = () => {
           {role === "Admin" && (
             <button
               type="button"
-              onClick={() => navigate("/users")}
+              onClick={() => navigate("/admin/users")}
               className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:opacity-90 transition"
             >
               Manage Users & Roles
@@ -160,28 +161,28 @@ const DashboardWorkspace = () => {
             title="Active Doctors"
             value={kpis.doctors ?? 0}
             icon={Stethoscope}
-            onClick={() => navigate("/doctors")}
+            onClick={() => navigate("/admin/doctors")}
           />
           <KpiCard
             title="Registered Patients"
             value={kpis.patients ?? 0}
             icon={Users}
             subtitle={`${kpis.users ?? 0} total HMS accounts`}
-            onClick={() => navigate("/users")}
+            onClick={() => navigate("/admin/users")}
           />
           <KpiCard
             title="Master Appointments"
             value={kpis.appointments ?? 0}
             icon={CalendarDays}
             subtitle={`${kpis.todayAppointments ?? 0} scheduled today`}
-            onClick={() => navigate("/workspace/appointments")}
+            onClick={() => navigate("/admin/appointments")}
           />
           <KpiCard
             title="Revenue Collected"
             value={`${currencySymbol}${kpis.paidRevenue ?? 0}`}
             icon={IndianRupee}
             subtitle={`${currencySymbol}${kpis.pendingRevenue ?? 0} pending`}
-            onClick={() => navigate("/billing")}
+            onClick={() => navigate("/admin/billing")}
           />
         </div>
       )}
@@ -193,26 +194,26 @@ const DashboardWorkspace = () => {
             value={kpis.appointments ?? 0}
             icon={CalendarDays}
             subtitle={`${kpis.todayAppointments ?? 0} today`}
-            onClick={() => navigate("/workspace/appointments")}
+            onClick={() => navigate("/doctor/appointments")}
           />
           <KpiCard
             title="Checked-In Queue"
             value={kpis.checkedInQueue ?? 0}
             icon={Clock}
             subtitle="Waiting for consultation"
-            onClick={() => navigate("/workspace/appointments")}
+            onClick={() => navigate("/doctor/appointments")}
           />
           <KpiCard
             title="Unique Patients"
             value={kpis.patients ?? 0}
             icon={Users}
-            onClick={() => navigate("/patients")}
+            onClick={() => navigate("/doctor/patients")}
           />
           <KpiCard
             title="Consultations Logged"
             value={kpis.consultations ?? 0}
             icon={FileText}
-            onClick={() => navigate("/consultations")}
+            onClick={() => navigate("/doctor/consultations")}
           />
         </div>
       )}
@@ -223,27 +224,27 @@ const DashboardWorkspace = () => {
             title="Registered Patients"
             value={kpis.patients ?? 0}
             icon={Users}
-            onClick={() => navigate("/patients")}
+            onClick={() => navigate("/reception/patients")}
           />
           <KpiCard
             title="Today's Appointments"
             value={kpis.todayAppointments ?? 0}
             icon={CalendarDays}
             subtitle={`${kpis.checkedInCount ?? 0} checked in`}
-            onClick={() => navigate("/workspace/appointments")}
+            onClick={() => navigate("/reception/appointments")}
           />
           <KpiCard
             title="Available Doctors"
             value={kpis.availableDoctors ?? 0}
             icon={Stethoscope}
-            onClick={() => navigate("/doctors")}
+            onClick={() => navigate("/reception/doctors")}
           />
           <KpiCard
             title="Pending Bills"
             value={kpis.pendingBillsCount ?? 0}
             icon={IndianRupee}
             subtitle={`${currencySymbol}${kpis.pendingBillsTotal ?? 0} outstanding`}
-            onClick={() => navigate("/billing")}
+            onClick={() => navigate("/reception/billing")}
           />
         </div>
       )}
@@ -266,14 +267,14 @@ const DashboardWorkspace = () => {
             title="My Prescriptions"
             value={kpis.prescriptions ?? 0}
             icon={FileText}
-            onClick={() => navigate("/consultations")}
+            onClick={() => navigate("/patient/consultations")}
           />
           <KpiCard
             title="Pending Bills"
             value={`${currencySymbol}${kpis.pendingBillsTotal ?? 0}`}
             icon={IndianRupee}
             subtitle={`${kpis.pendingBillsCount ?? 0} unpaid invoice(s)`}
-            onClick={() => navigate("/billing")}
+            onClick={() => navigate("/patient/billing")}
           />
         </div>
       )}

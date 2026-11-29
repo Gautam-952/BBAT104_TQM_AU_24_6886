@@ -2,49 +2,8 @@ import React, { useContext, useState } from "react";
 import { assets } from "../assets/assets.js";
 import { NavLink, useNavigate } from "react-router-dom";
 import { AppContext, THEME_PRESETS } from "../context/AppContext.jsx";
+import { PUBLIC_TABS, ROLE_HOME, ROLE_TABS } from "../utils/roleRoutes.js";
 import { Sun, Moon, Palette, LogOut, Menu, X } from "lucide-react";
-
-const ROLE_TABS = {
-  Admin: [
-    { to: "/dashboard", label: "Dashboard" },
-    { to: "/workspace/appointments", label: "Appointments" },
-    { to: "/users", label: "Users & Roles" },
-    { to: "/doctors", label: "Doctors" },
-    { to: "/billing", label: "Billing Overview" },
-    { to: "/calendar", label: "Calendar" },
-  ],
-  Doctor: [
-    { to: "/dashboard", label: "Dashboard" },
-    { to: "/workspace/appointments", label: "My Appointments" },
-    { to: "/consultations", label: "Consultations" },
-    { to: "/patients", label: "My Patients" },
-    { to: "/calendar", label: "Calendar" },
-  ],
-  Receptionist: [
-    { to: "/dashboard", label: "Dashboard" },
-    { to: "/patients", label: "Patients" },
-    { to: "/workspace/appointments", label: "Appointments" },
-    { to: "/billing", label: "Billing" },
-    { to: "/doctors", label: "Doctors" },
-    { to: "/calendar", label: "Calendar" },
-  ],
-  Patient: [
-    { to: "/dashboard", label: "Dashboard" },
-    { to: "/doctors", label: "Doctors" },
-    { to: "/my-appointments", label: "My Appointments" },
-    { to: "/consultations", label: "Prescriptions" },
-    { to: "/billing", label: "My Bills" },
-    { to: "/calendar", label: "Calendar" },
-    { to: "/my-profile", label: "Profile" },
-  ],
-};
-
-const PUBLIC_TABS = [
-  { to: "/", label: "Home" },
-  { to: "/doctors", label: "All Doctors" },
-  { to: "/about", label: "About" },
-  { to: "/contact", label: "Contact" },
-];
 
 const Navbar = () => {
   const navigate = useNavigate();
@@ -68,14 +27,18 @@ const Navbar = () => {
     navigate("/login");
   };
 
+  const homePath =
+    token && userData?.role ? ROLE_HOME[userData.role] || "/" : "/";
   const tabs =
-    token && userData?.role ? ROLE_TABS[userData.role] || PUBLIC_TABS : PUBLIC_TABS;
+    token && userData?.role
+      ? ROLE_TABS[userData.role] || PUBLIC_TABS
+      : PUBLIC_TABS;
 
   return (
     <header className="flex items-center justify-between gap-3 py-4 mb-5 border-b border-slate-200 dark:border-slate-700">
       <div className="flex items-center gap-3 shrink-0">
         <img
-          onClick={() => navigate(token ? "/dashboard" : "/")}
+          onClick={() => navigate(homePath)}
           src={assets.logo}
           alt="HMS Logo"
           className="w-36 sm:w-40 cursor-pointer dark:brightness-125"
@@ -101,7 +64,7 @@ const Navbar = () => {
             key={tab.to}
             to={tab.to}
             className={({ isActive }) =>
-              `py-1 px-2 rounded-md transition whitespace-nowrap ${
+              `py-1 px-2.5 rounded-md transition whitespace-nowrap ${
                 isActive
                   ? "text-primary bg-primary/10 font-semibold"
                   : "hover:text-primary"
@@ -115,7 +78,6 @@ const Navbar = () => {
 
       {/* Q03 Usability Controls + Auth Actions */}
       <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-        {/* Q03.1 Dark Mode Toggle */}
         <button
           type="button"
           onClick={toggleDarkMode}
@@ -126,7 +88,6 @@ const Navbar = () => {
           {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
         </button>
 
-        {/* Q03.2 Custom Themes Selector */}
         <div className="relative">
           <button
             type="button"

@@ -29,7 +29,7 @@ const DoctorsManagement = () => {
   const [fee, setFee] = useState("600");
   const [about, setAbout] = useState("");
   const [address1, setAddress1] = useState("OPD Wing");
-  const [address2, setAddress2] = useState("Amrapali Medical Center");
+  const address2 = "Amrapali Medical Center";
   const [submitting, setSubmitting] = useState(false);
 
   const loadDoctors = async () => {
