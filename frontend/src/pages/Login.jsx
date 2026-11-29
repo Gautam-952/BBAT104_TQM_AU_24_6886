@@ -12,7 +12,7 @@ const DEMO_ACCOUNTS = [
   {
     label: "Demo: Admin",
     role: "Admin",
-    email: "admin@hms.com",
+    email: "admin@arogyacare.org",
     password: "admin123",
     icon: ShieldCheck,
     badge: "Full Ops & Users",
@@ -22,7 +22,7 @@ const DEMO_ACCOUNTS = [
   {
     label: "Demo: Doctor",
     role: "Doctor",
-    email: "doctor@hms.com",
+    email: "doctor@arogyacare.org",
     password: "doctor123",
     icon: Stethoscope,
     badge: "Clinical & Rx",
@@ -32,7 +32,7 @@ const DEMO_ACCOUNTS = [
   {
     label: "Demo: Receptionist",
     role: "Receptionist",
-    email: "reception@hms.com",
+    email: "reception@arogyacare.org",
     password: "reception123",
     icon: ClipboardList,
     badge: "Check-In & Billing",
@@ -42,7 +42,7 @@ const DEMO_ACCOUNTS = [
   {
     label: "Demo: Patient",
     role: "Patient",
-    email: "patient@hms.com",
+    email: "patient@arogyacare.org",
     password: "patient123",
     icon: UserCheck,
     badge: "UHID Portal",
@@ -215,7 +215,7 @@ const Login = () => {
               type="email"
               onChange={(e) => setEmail(e.target.value)}
               value={email}
-              placeholder="name@hms.com"
+              placeholder="name@arogyacare.org"
               className="border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg w-full p-2.5 mt-1 outline-primary"
               required
             />

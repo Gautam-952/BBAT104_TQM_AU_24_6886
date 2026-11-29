@@ -2,6 +2,7 @@ import Consultation, { MEDICINE_CATALOG } from "../models/Consultation.js";
 import User from "../models/User.js";
 import appointmentModel from "../model/appointmentModel.js";
 import Facility from "../models/Facility.js";
+import { recordAuditLog } from "../models/AuditLog.js";
 
 function normalizeMedicines(medicinesInput) {
   if (!Array.isArray(medicinesInput)) return [];
@@ -115,6 +116,7 @@ export const createConsultation = async (req, res) => {
 
     appt.status = "Completed";
     appt.isCompleted = true;
+    appt.completedAt = new Date();
     if (needsAdmission) {
       appt.admissionStatus = "Pending Bed Allocation";
     }
@@ -139,6 +141,21 @@ export const createConsultation = async (req, res) => {
         },
       }
     );
+
+    await recordAuditLog({
+      actorId: req.user._id,
+      actorRole: req.user.role,
+      actorName: req.user.name,
+      action: "CONSULTATION_COMPLETED",
+      entityType: "Consultation",
+      entityId: consultation._id,
+      details: {
+        appointmentId: String(appt._id),
+        patientUhid: patient.uhid,
+        diagnosis: consultation.diagnosis,
+        admissionRecommended: needsAdmission,
+      },
+    });
 
     return res.status(201).json({
       success: true,

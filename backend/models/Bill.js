@@ -58,6 +58,7 @@ const billSchema = new mongoose.Schema({
     enum: ["Cash", "Card", "UPI", null],
     default: null,
   },
+  generatedAt: { type: Date, default: Date.now },
   paidAt: { type: Date, default: null },
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,
@@ -73,6 +74,10 @@ billSchema.pre("validate", async function (next) {
   }
   if (this.totalAmount == null && this.grandTotal != null) {
     this.totalAmount = this.grandTotal;
+  }
+
+  if (!this.generatedAt) {
+    this.generatedAt = this.createdAt || new Date();
   }
 
   if (!this.billNumber) {

@@ -214,3 +214,112 @@ export const getRoleDashboard = async (req, res) => {
     return res.status(500).json({ success: false, message: error.message });
   }
 };
+
+/**
+ * GET /api/dashboard/kpis
+ * Computes timestamp-driven Operational Process KPIs directly from Appointment, Bill, and Facility data.
+ */
+export const getOperationalKpis = async (req, res) => {
+  try {
+    const [appointments, bills, facilities] = await Promise.all([
+      appointmentModel
+        .find({})
+        .select("bookedAt checkedInAt completedAt billedAt status")
+        .lean(),
+      Bill.find({ status: "Paid" })
+        .select("generatedAt createdAt paidAt status")
+        .lean(),
+      Facility.find({}).select("category status").lean(),
+    ]);
+
+    const opdWaitSamples = appointments
+      .filter((a) => a.checkedInAt && a.completedAt)
+      .map((a) =>
+        Math.max(
+          0,
+          (new Date(a.completedAt).getTime() -
+            new Date(a.checkedInAt).getTime()) /
+            60000
+        )
+      );
+
+    const opdTargetMinutes = 15;
+    const avgOpdWaitingTimeMinutes =
+      opdWaitSamples.length > 0
+        ? Number(
+            (
+              opdWaitSamples.reduce((s, v) => s + v, 0) / opdWaitSamples.length
+            ).toFixed(1)
+          )
+        : 0;
+
+    const billingTatSamples = bills
+      .filter((b) => (b.generatedAt || b.createdAt) && b.paidAt)
+      .map((b) => {
+        const start = new Date(b.generatedAt || b.createdAt).getTime();
+        const end = new Date(b.paidAt).getTime();
+        return Math.max(0, (end - start) / 60000);
+      });
+
+    const billingTargetMinutes = 10;
+    const avgBillingTatMinutes =
+      billingTatSamples.length > 0
+        ? Number(
+            (
+              billingTatSamples.reduce((s, v) => s + v, 0) /
+              billingTatSamples.length
+            ).toFixed(1)
+          )
+        : 0;
+
+    const doctorCabins = facilities.filter((f) => f.category === "Doctor Cabin");
+    const wardBeds = facilities.filter((f) => f.category === "Ward Bed");
+    const occupiedCabins = doctorCabins.filter(
+      (f) => f.status === "Occupied"
+    ).length;
+    const occupiedBeds = wardBeds.filter((f) => f.status === "Occupied").length;
+
+    const doctorCabinUtilizationPct =
+      doctorCabins.length > 0
+        ? Math.round((occupiedCabins / doctorCabins.length) * 100)
+        : 0;
+    const wardBedUtilizationPct =
+      wardBeds.length > 0
+        ? Math.round((occupiedBeds / wardBeds.length) * 100)
+        : 0;
+    const combinedTotal = doctorCabins.length + wardBeds.length;
+    const combinedOccupied = occupiedCabins + occupiedBeds;
+    const overallFacilityUtilizationPct =
+      combinedTotal > 0 ? Math.round((combinedOccupied / combinedTotal) * 100) : 0;
+
+    return res.status(200).json({
+      success: true,
+      kpis: {
+        avgOpdWaitingTimeMinutes,
+        opdWaitingTargetMinutes: opdTargetMinutes,
+        opdWaitingStatus:
+          avgOpdWaitingTimeMinutes <= opdTargetMinutes ? "On Target" : "Breach",
+        opdWaitingSamples: opdWaitSamples.length,
+
+        avgBillingTatMinutes,
+        billingTatTargetMinutes: billingTargetMinutes,
+        billingTatStatus:
+          avgBillingTatMinutes <= billingTargetMinutes ? "On Target" : "Breach",
+        billingTatSamples: billingTatSamples.length,
+
+        doctorCabinUtilizationPct,
+        doctorCabinsOccupied: occupiedCabins,
+        doctorCabinsTotal: doctorCabins.length,
+
+        wardBedUtilizationPct,
+        wardBedsOccupied: occupiedBeds,
+        wardBedsTotal: wardBeds.length,
+
+        overallFacilityUtilizationPct,
+      },
+      computedAt: new Date(),
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};

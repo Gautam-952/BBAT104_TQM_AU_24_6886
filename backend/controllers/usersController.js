@@ -4,6 +4,7 @@ import doctorModel from "../model/doctorModel.js";
 import appointmentModel from "../model/appointmentModel.js";
 import Consultation from "../models/Consultation.js";
 import Facility from "../models/Facility.js";
+import { recordAuditLog } from "../models/AuditLog.js";
 import { sanitizeUser } from "./authController.js";
 import {
   isValidName,
@@ -263,6 +264,29 @@ export const createUserByAdmin = async (req, res) => {
       linkedDoctorProfile.userId = created._id;
       if (cleanPhone) linkedDoctorProfile.phone = cleanPhone;
       await linkedDoctorProfile.save();
+      await recordAuditLog({
+        actorId: req.user?._id,
+        actorRole: req.user?.role || "Admin",
+        actorName: req.user?.name || "Admin",
+        action: "DOCTOR_PROVISIONED",
+        entityType: "Doctor",
+        entityId: linkedDoctorProfile._id,
+        details: {
+          name: linkedDoctorProfile.name,
+          cabinCode: linkedDoctorProfile.cabinCode,
+          speciality: linkedDoctorProfile.speciality,
+        },
+      });
+    } else if (role === "Patient") {
+      await recordAuditLog({
+        actorId: req.user?._id,
+        actorRole: req.user?.role || "Admin",
+        actorName: req.user?.name || "Admin",
+        action: "PATIENT_REGISTERED",
+        entityType: "User",
+        entityId: created._id,
+        details: { uhid: created.uhid, source: "Admin" },
+      });
     }
 
     return res.status(201).json({
@@ -621,6 +645,16 @@ export const registerPatientByStaff = async (req, res) => {
       dob: dob || "Not Selected",
       bloodGroup: bloodGroup || "",
       address: address || { line1: "", line2: "" },
+    });
+
+    await recordAuditLog({
+      actorId: req.user?._id,
+      actorRole: req.user?.role || "Receptionist",
+      actorName: req.user?.name || "Staff",
+      action: "PATIENT_REGISTERED",
+      entityType: "User",
+      entityId: patient._id,
+      details: { uhid: patient.uhid, source: "Front-Desk" },
     });
 
     return res.status(201).json({

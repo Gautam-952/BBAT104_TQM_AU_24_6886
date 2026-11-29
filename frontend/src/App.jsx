@@ -17,6 +17,7 @@ import PatientsWorkspace from "./pages/staff/PatientsWorkspace.jsx";
 import AppointmentsWorkspace from "./pages/staff/AppointmentsWorkspace.jsx";
 import DoctorsManagement from "./pages/staff/DoctorsManagement.jsx";
 import FacilitiesWorkspace from "./pages/staff/FacilitiesWorkspace.jsx";
+import AuditLogsWorkspace from "./pages/staff/AuditLogsWorkspace.jsx";
 import Navbar from "./components/Navbar.jsx";
 import Footer from "./components/Footer.jsx";
 import { ToastContainer } from "react-toastify";
@@ -126,6 +127,14 @@ const App = () => {
           element={
             <ProtectedRoute allowedRoles={["Admin"]}>
               <FacilitiesWorkspace />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/audit-logs"
+          element={
+            <ProtectedRoute allowedRoles={["Admin"]}>
+              <AuditLogsWorkspace />
             </ProtectedRoute>
           }
         />

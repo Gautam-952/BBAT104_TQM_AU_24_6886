@@ -5,6 +5,7 @@ import User from "../models/User.js";
 import Consultation from "../models/Consultation.js";
 import Bill from "../models/Bill.js";
 import Facility from "../models/Facility.js";
+import { recordAuditLog } from "../models/AuditLog.js";
 import { signUserToken } from "../middleware/auth.js";
 import { sanitizeUser } from "./authController.js";
 import {
@@ -384,6 +385,7 @@ async function persistScheduledAppointment({
     amount: doctorFee,
     date: Date.now(),
     status: "Scheduled",
+    bookedAt: new Date(),
     notes: notes || "",
   });
 
@@ -492,6 +494,35 @@ export const publicBookAppointment = async (req, res) => {
     });
 
     if (isNewUser) {
+      await recordAuditLog({
+        actorId: patientUser._id,
+        actorRole: "Guest",
+        actorName: patientUser.name,
+        action: "PATIENT_REGISTERED",
+        entityType: "User",
+        entityId: patientUser._id,
+        details: { uhid: patientUser.uhid, source: "Guest Booking" },
+      });
+    }
+
+    await recordAuditLog({
+      actorId: patientUser._id,
+      actorRole: "Guest",
+      actorName: patientUser.name,
+      action: "GUEST_BOOKED",
+      entityType: "Appointment",
+      entityId: appointment._id,
+      details: {
+        uhid: patientUser.uhid,
+        doctorName: docData.name,
+        cabinCode: appointment.cabinCode,
+        slotDate,
+        slotTime,
+        isNewUser,
+      },
+    });
+
+    if (isNewUser) {
       const token = signUserToken(patientUser);
       return res.status(201).json({
         success: true,
@@ -577,6 +608,21 @@ export const createAppointment = async (req, res) => {
       notes,
     });
 
+    await recordAuditLog({
+      actorId: req.user._id,
+      actorRole: req.user.role,
+      actorName: req.user.name,
+      action: "APPOINTMENT_BOOKED",
+      entityType: "Appointment",
+      entityId: newAppointment._id,
+      details: {
+        patientUhid: patientUser.uhid,
+        doctorName: docData.name,
+        slotDate,
+        slotTime,
+      },
+    });
+
     return res.status(201).json({
       success: true,
       message: "Appointment booked (Status: Scheduled)",
@@ -641,6 +687,20 @@ export const checkInAppointment = async (req, res) => {
     appt.checkedIn = true;
     appt.checkedInAt = new Date();
     await appt.save();
+
+    await recordAuditLog({
+      actorId: req.user._id,
+      actorRole: req.user.role,
+      actorName: req.user.name,
+      action: "APPOINTMENT_CHECKED_IN",
+      entityType: "Appointment",
+      entityId: appt._id,
+      details: {
+        patientUhid: appt.patientUhid,
+        cabinCode: appt.cabinCode,
+        checkedInAt: appt.checkedInAt,
+      },
+    });
 
     return res.status(200).json({
       success: true,
@@ -765,7 +825,18 @@ export const completeAppointment = async (req, res) => {
 
     appt.isCompleted = true;
     appt.status = "Completed";
+    appt.completedAt = new Date();
     await appt.save();
+
+    await recordAuditLog({
+      actorId: req.user._id,
+      actorRole: req.user.role,
+      actorName: req.user.name,
+      action: "CONSULTATION_COMPLETED",
+      entityType: "Appointment",
+      entityId: appt._id,
+      details: { patientUhid: appt.patientUhid, completedAt: appt.completedAt },
+    });
 
     return res.status(200).json({
       success: true,
@@ -827,6 +898,16 @@ export const cancelAppointment = async (req, res) => {
     appt.cancelled = true;
     appt.status = "Cancelled";
     await appt.save();
+
+    await recordAuditLog({
+      actorId: req.user._id,
+      actorRole: req.user.role,
+      actorName: req.user.name,
+      action: "APPOINTMENT_CANCELLED",
+      entityType: "Appointment",
+      entityId: appt._id,
+      details: { patientUhid: appt.patientUhid, slotDate: appt.slotDate, slotTime: appt.slotTime },
+    });
 
     const docData = await doctorModel.findById(appt.docId);
     if (docData && docData.slots_booked?.[appt.slotDate]) {

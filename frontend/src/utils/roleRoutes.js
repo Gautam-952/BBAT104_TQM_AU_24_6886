@@ -11,7 +11,8 @@ export const ROLE_TABS = {
     { to: "/admin/users", label: "Staff" },
     { to: "/admin/facilities", label: "Cabins" },
     { to: "/admin/appointments", label: "Appointments" },
-    { to: "/admin/billing", label: "Audit" },
+    { to: "/admin/billing", label: "Billing" },
+    { to: "/admin/audit-logs", label: "Audit Trail" },
     { to: "/my-profile", label: "Settings" },
   ],
   Doctor: [

@@ -10,6 +10,7 @@ import doctorModel from "../model/doctorModel.js";
 import appointmentModel from "../model/appointmentModel.js";
 import Bill from "../models/Bill.js";
 import Facility from "../models/Facility.js";
+import AuditLog from "../models/AuditLog.js";
 
 process.env.USE_IN_MEMORY_DB = "true";
 process.env.JWT_SECRET = "test_hms_secret_2026";
@@ -36,10 +37,10 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
   });
 
   it("seeds all 4 default role accounts and auto-generates UHID-2026-XXXX for Patient", async () => {
-    const admin = await User.findOne({ email: "admin@hms.com" });
-    const doctor = await User.findOne({ email: "doctor@hms.com" });
-    const reception = await User.findOne({ email: "reception@hms.com" });
-    const patient = await User.findOne({ email: "patient@hms.com" });
+    const admin = await User.findOne({ email: "admin@arogyacare.org" });
+    const doctor = await User.findOne({ email: "doctor@arogyacare.org" });
+    const reception = await User.findOne({ email: "reception@arogyacare.org" });
+    const patient = await User.findOne({ email: "patient@arogyacare.org" });
 
     assert.equal(admin?.role, "Admin");
     assert.equal(admin?.uhid, undefined);
@@ -50,7 +51,7 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
     assert.equal(patient?.role, "Patient");
     assert.match(patient?.uhid || "", /^UHID-2026-\d{4}$/);
 
-    const doc = await doctorModel.findOne({ email: "doctor@hms.com" });
+    const doc = await doctorModel.findOne({ email: "doctor@arogyacare.org" });
     assert.ok(doc, "Seeded doctor profile must exist");
     assert.equal(doc.fees, 600);
     doctorProfileId = String(doc._id);
@@ -65,20 +66,23 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
     const adminCabins = await Facility.find({ category: "Admin Cabin" });
     const doctorProfilesCount = await doctorModel.countDocuments();
     const doctorUsersCount = await User.countDocuments({ role: "Doctor" });
+    const patientsCount = await User.countDocuments({ role: "Patient" });
     assert.equal(doctorProfilesCount, 6);
     assert.equal(doctorUsersCount, 6);
+    assert.equal(patientsCount, 18);
     assert.equal(cabins.length, 6);
     assert.equal(beds.length, 8);
     assert.equal(adminCabins.length, 2);
     assert.equal(beds.filter((b) => b.status === "Occupied").length, 2);
+    assert.equal(cabins.filter((c) => c.status === "Occupied").length, 1);
   });
 
   it("logs in all 4 seeded demo accounts and verifies GET /api/auth/me", async () => {
     const logins = [
-      ["admin@hms.com", "admin123", "Admin"],
-      ["doctor@hms.com", "doctor123", "Doctor"],
-      ["reception@hms.com", "reception123", "Receptionist"],
-      ["patient@hms.com", "patient123", "Patient"],
+      ["admin@arogyacare.org", "admin123", "Admin"],
+      ["doctor@arogyacare.org", "doctor123", "Doctor"],
+      ["reception@arogyacare.org", "reception123", "Receptionist"],
+      ["patient@arogyacare.org", "patient123", "Patient"],
     ];
 
     for (const [email, password, expectedRole] of logins) {
@@ -109,6 +113,101 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
         patient1Id = res.body.user.id;
       }
     }
+  });
+
+  it("verifies dynamic 34-day seed timeline (Nov 29, 2026 - Jan 1, 2027), zero slot/bed collisions, and exact bill math", async () => {
+    const appts = await appointmentModel.find({}).lean();
+    assert.ok(appts.length >= 65 && appts.length <= 115, `Unexpected seeded appt count: ${appts.length}`);
+
+    const parseSlotDateKey = (k) => {
+      const [dd, mm, yyyy] = k.split("_").map(Number);
+      return new Date(Date.UTC(yyyy, mm - 1, dd));
+    };
+
+    const startUtc = Date.UTC(2026, 10, 29); // Nov 29, 2026
+    const endUtc = Date.UTC(2027, 0, 1);    // Jan 1, 2027
+    const dayCounts = new Map();
+    const docSlotKeys = new Set();
+
+    for (const appt of appts) {
+      const d = parseSlotDateKey(appt.slotDate);
+      assert.ok(d.getTime() >= startUtc && d.getTime() <= endUtc, `Out of window slotDate: ${appt.slotDate}`);
+      dayCounts.set(appt.slotDate, (dayCounts.get(appt.slotDate) || 0) + 1);
+
+      const composite = `${appt.docId}__${appt.slotDate}__${appt.slotTime}`;
+      assert.equal(docSlotKeys.has(composite), false, `Slot collision detected: ${composite}`);
+      docSlotKeys.add(composite);
+
+      if (appt.checkedInAt && appt.bookedAt) {
+        assert.ok(new Date(appt.checkedInAt) >= new Date(appt.bookedAt), "checkedInAt must follow bookedAt");
+      }
+      if (appt.completedAt && appt.checkedInAt) {
+        assert.ok(new Date(appt.completedAt) >= new Date(appt.checkedInAt), "completedAt must follow checkedInAt");
+      }
+      if (appt.billedAt && appt.completedAt) {
+        assert.ok(new Date(appt.billedAt) >= new Date(appt.completedAt), "billedAt must follow completedAt");
+      }
+    }
+
+    assert.equal(dayCounts.size, 34, "Every day in Nov 29, 2026 - Jan 1, 2027 must have seeded appointments");
+    for (const [dayKey, cnt] of dayCounts.entries()) {
+      if (dayKey !== "29_11_2026") {
+        assert.ok(cnt >= 1 && cnt <= 3, `Expected 1-3 appointments on ${dayKey}, found ${cnt}`);
+      } else {
+        assert.ok(cnt >= 1, `Expected seeded workflow states on ${dayKey}`);
+      }
+    }
+
+    // Verify slots_booked on Doctor documents matches active seeded appointments
+    const docs = await doctorModel.find({}).lean();
+    for (const doc of docs) {
+      const bookedMap = doc.slots_booked || {};
+      for (const [dateKey, times] of Object.entries(bookedMap)) {
+        for (const t of times) {
+          assert.ok(docSlotKeys.has(`${doc._id}__${dateKey}__${t}`), `Orphan slots_booked entry ${doc._id} ${dateKey} ${t}`);
+        }
+      }
+    }
+
+    // Verify exact GST billing math & timestamps on seeded bills
+    const bills = await Bill.find({}).lean();
+    assert.ok(bills.length >= 3);
+    for (const b of bills) {
+      const medTotal = (b.medicines || []).reduce((s, m) => s + Number(m.unitPrice) * Number(m.quantity), 0);
+      const bedTotal = Number(b.bedDays || 0) * Number(b.bedDailyRate || 0);
+      const expectedSubtotal = Number(b.consultationFee) + medTotal + bedTotal;
+      const expectedGst = Math.round(expectedSubtotal * Number(b.gstRate || 0.05));
+      const expectedGrand = expectedSubtotal + expectedGst;
+
+      assert.equal(b.medicineTotal, medTotal);
+      assert.equal(b.bedCharges, bedTotal);
+      assert.equal(b.subtotal, expectedSubtotal);
+      assert.equal(b.gstAmount, expectedGst);
+      assert.equal(b.grandTotal, expectedGrand);
+      assert.equal(b.totalAmount, expectedGrand);
+      if (b.status === "Paid") {
+        assert.ok(b.paidAt && new Date(b.paidAt) >= new Date(b.generatedAt));
+      }
+    }
+
+    // Verify Facility occupancy synchronization (Checked-In -> Occupied Cabin CAB-102, Admitted -> Occupied Beds GEN-01 & ICU-01)
+    const cabins = await Facility.find({ category: "Doctor Cabin" }).lean();
+    const occupiedCabins = cabins.filter((c) => c.status === "Occupied");
+    assert.equal(occupiedCabins.length, 1);
+    assert.equal(occupiedCabins[0].unitCode, "CAB-102");
+
+    const beds = await Facility.find({ category: "Ward Bed" }).lean();
+    const occupiedBeds = beds.filter((b) => b.status === "Occupied").map((b) => b.unitCode).sort();
+    assert.deepEqual(occupiedBeds, ["GEN-01", "ICU-01"]);
+
+    // Verify AuditLog seeded entries exist for lifecycle actions
+    const auditLogs = await AuditLog.find({}).lean();
+    const seededActions = new Set(auditLogs.map((l) => l.action));
+    assert.ok(seededActions.has("PATIENT_REGISTERED"));
+    assert.ok(seededActions.has("APPOINTMENT_CHECKED_IN"));
+    assert.ok(seededActions.has("CONSULTATION_COMPLETED"));
+    assert.ok(seededActions.has("BILL_GENERATED"));
+    assert.ok(seededActions.has("BILL_MARKED_PAID"));
   });
 
   it("public POST /api/auth/register strictly defaults to Patient, generates UHID, and blocks duplicate phone", async () => {
@@ -363,8 +462,8 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
     assert.equal(docCreateUser.status, 403);
 
     // Doctor A isolation: cannot query Doctor B's appointments or submit consultation for Doctor B's Checked-In visit
-    const docB = await doctorModel.findOne({ email: "meera.nair@hms.com" });
-    const docBAppt = await appointmentModel.findOne({ docId: String(docB._id) });
+    const docB = await doctorModel.findOne({ email: "meera.nair@arogyacare.org" });
+    const docBAppt = await appointmentModel.findOne({ docId: String(docB._id), status: "Checked-In" });
     assert.ok(docBAppt, "Seeded Doctor B Checked-In appointment must exist");
 
     const docAReadDocB = await request(app)
@@ -389,7 +488,7 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
     assert.equal(ownHistory.status, 200);
     assert.ok(ownHistory.body.consultations.length >= 1);
 
-    const unassignedPat = await User.findOne({ email: "arjun.rawat@hms.com" });
+    const unassignedPat = await User.findOne({ email: "arjun.rawat@arogyacare.org" });
     const otherHistory = await request(app)
       .get(`/api/patients/${unassignedPat._id}/history`)
       .set("Authorization", `Bearer ${doctorToken}`);
@@ -877,5 +976,60 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
     assert.equal(docsFinal.body.doctors.length, beforeCount);
     assert.equal(docUsersFinal.body.users.length, beforeCount);
     assert.equal(facFinal.body.units.length, beforeCount);
+  });
+
+  it("computes timestamp-driven Operational KPIs (/api/dashboard/kpis) & enforces Admin-only immutable AuditLog", async () => {
+    const kpiRes = await request(app)
+      .get("/api/dashboard/kpis")
+      .set("Authorization", `Bearer ${adminToken}`);
+    assert.equal(kpiRes.status, 200);
+    const k = kpiRes.body.kpis;
+    assert.equal(typeof k.avgOpdWaitingTimeMinutes, "number");
+    assert.equal(k.opdWaitingTargetMinutes, 15);
+    assert.ok(["On Target", "Breach"].includes(k.opdWaitingStatus));
+    assert.ok(k.opdWaitingSamples >= 2);
+    assert.equal(typeof k.avgBillingTatMinutes, "number");
+    assert.equal(k.billingTatTargetMinutes, 10);
+    assert.ok(["On Target", "Breach"].includes(k.billingTatStatus));
+    assert.ok(k.billingTatSamples >= 1);
+    assert.equal(typeof k.doctorCabinUtilizationPct, "number");
+    assert.equal(typeof k.wardBedUtilizationPct, "number");
+
+    // Admin can fetch GET /api/audit-logs and sees real transition history
+    const adminAuditRes = await request(app)
+      .get("/api/audit-logs")
+      .set("Authorization", `Bearer ${adminToken}`);
+    assert.equal(adminAuditRes.status, 200);
+    const actions = new Set((adminAuditRes.body.logs || []).map((l) => l.action));
+    for (const expectedAction of [
+      "GUEST_BOOKED",
+      "PATIENT_REGISTERED",
+      "APPOINTMENT_CHECKED_IN",
+      "CONSULTATION_COMPLETED",
+      "BILL_GENERATED",
+      "BILL_MARKED_PAID",
+      "DOCTOR_PROVISIONED",
+    ]) {
+      assert.ok(actions.has(expectedAction), `Missing audit action ${expectedAction}`);
+    }
+
+    // Patient, Receptionist, and Doctor receive 403 Forbidden on /api/audit-logs
+    for (const nonAdminToken of [patientToken, receptionToken, doctorToken]) {
+      const denied = await request(app)
+        .get("/api/audit-logs")
+        .set("Authorization", `Bearer ${nonAdminToken}`);
+      assert.equal(denied.status, 403);
+    }
+
+    // Immutability guard blocks updates/deletes on AuditLog
+    const sampleLog = adminAuditRes.body.logs[0];
+    await assert.rejects(
+      () => AuditLog.updateOne({ _id: sampleLog._id }, { $set: { action: "TAMPERED" } }),
+      /immutable/i
+    );
+    await assert.rejects(
+      () => AuditLog.deleteOne({ _id: sampleLog._id }),
+      /immutable/i
+    );
   });
 });

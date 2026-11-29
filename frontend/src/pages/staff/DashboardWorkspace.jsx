@@ -15,6 +15,7 @@ import {
 import api from "../../api/axiosClient.js";
 import { AppContext } from "../../context/AppContext.jsx";
 import { getRoleRoute } from "../../utils/roleRoutes.js";
+import SqcTqmHub from "../../components/SqcTqmHub.jsx";
 import { toast } from "react-toastify";
 
 const KpiCard = ({ title, value, icon: Icon, subtitle, onClick }) => (
@@ -46,6 +47,8 @@ const KpiCard = ({ title, value, icon: Icon, subtitle, onClick }) => (
 const DashboardWorkspace = () => {
   const { userData, currencySymbol, syncVersion } = useContext(AppContext);
   const [dash, setDash] = useState(null);
+  const [processKpis, setProcessKpis] = useState(null);
+  const [adminTab, setAdminTab] = useState("overview");
   const [loading, setLoading] = useState(true);
   const [searchFilter, setSearchFilter] = useState("");
   const navigate = useNavigate();
@@ -60,8 +63,13 @@ const DashboardWorkspace = () => {
             : userData?.role === "Doctor"
             ? "/api/dashboard/doctor"
             : "/api/dashboard";
-        const { data } = await api.get(endpoint);
-        if (data.success) setDash(data);
+        const calls = [api.get(endpoint)];
+        if (userData?.role === "Admin") {
+          calls.push(api.get("/api/dashboard/kpis"));
+        }
+        const [dashRes, kpiRes] = await Promise.all(calls);
+        if (dashRes.data?.success) setDash(dashRes.data);
+        if (kpiRes?.data?.success) setProcessKpis(kpiRes.data.kpis);
       } catch (err) {
         toast.error(err.response?.data?.message || "Failed to load dashboard");
       } finally {
@@ -174,8 +182,40 @@ const DashboardWorkspace = () => {
         </div>
       </div>
 
-      {/* Role-Specific Q03.3 KPI Cards */}
+      {/* Admin Workspace View Tabs (Overview vs SQC & TQM Audit) */}
       {role === "Admin" && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-700 pb-3">
+          <button
+            type="button"
+            onClick={() => setAdminTab("overview")}
+            className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
+              adminTab === "overview"
+                ? "bg-primary text-white shadow-sm"
+                : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-primary"
+            }`}
+          >
+            Overview &amp; Live KPIs
+          </button>
+          <button
+            type="button"
+            onClick={() => setAdminTab("sqc")}
+            className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
+              adminTab === "sqc"
+                ? "bg-primary text-white shadow-sm"
+                : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-primary"
+            }`}
+          >
+            SQC &amp; TQM Audit
+          </button>
+        </div>
+      )}
+
+      {role === "Admin" && adminTab === "sqc" && (
+        <SqcTqmHub processKpis={processKpis} />
+      )}
+
+      {/* Role-Specific Q03.3 KPI Cards */}
+      {role === "Admin" && adminTab === "overview" && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <KpiCard
@@ -283,6 +323,100 @@ const DashboardWorkspace = () => {
               </p>
             </div>
           </div>
+
+          {/* Live Timestamp-Driven Operational Process KPIs */}
+          {processKpis && (
+            <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-semibold uppercase tracking-wider text-primary">
+                    TQM Process Control · Timestamp Metrics
+                  </span>
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Activity className="w-5 h-5 text-primary" />
+                    <span>Live Operational Process KPIs</span>
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate("/admin/audit-logs")}
+                  className="px-3 py-1.5 rounded-lg border border-primary text-primary text-xs font-semibold hover:bg-primary/10 transition w-fit"
+                >
+                  Inspect Audit Trail →
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold uppercase text-slate-500">
+                      Avg OPD Waiting Time
+                    </span>
+                    <span
+                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                        processKpis.opdWaitingStatus === "On Target"
+                          ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                          : "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+                      }`}
+                    >
+                      {processKpis.opdWaitingStatus}
+                    </span>
+                  </div>
+                  <p className="text-2xl font-bold text-slate-900 dark:text-white mt-2">
+                    {processKpis.avgOpdWaitingTimeMinutes} mins
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Target: ≤ {processKpis.opdWaitingTargetMinutes} mins ·{" "}
+                    {processKpis.opdWaitingSamples} completed visits
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold uppercase text-slate-500">
+                      Billing Turnaround (TAT)
+                    </span>
+                    <span
+                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                        processKpis.billingTatStatus === "On Target"
+                          ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                          : "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+                      }`}
+                    >
+                      {processKpis.billingTatStatus}
+                    </span>
+                  </div>
+                  <p className="text-2xl font-bold text-slate-900 dark:text-white mt-2">
+                    {processKpis.avgBillingTatMinutes} mins
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Target: ≤ {processKpis.billingTatTargetMinutes} mins ·{" "}
+                    {processKpis.billingTatSamples} paid bills
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold uppercase text-slate-500">
+                      Cabin &amp; Bed Utilization
+                    </span>
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary">
+                      {processKpis.overallFacilityUtilizationPct}% Overall
+                    </span>
+                  </div>
+                  <p className="text-2xl font-bold text-slate-900 dark:text-white mt-2">
+                    Cabins {processKpis.doctorCabinUtilizationPct}% · Beds{" "}
+                    {processKpis.wardBedUtilizationPct}%
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Cabins: {processKpis.doctorCabinsOccupied}/
+                    {processKpis.doctorCabinsTotal} · Ward Beds:{" "}
+                    {processKpis.wardBedsOccupied}/{processKpis.wardBedsTotal}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
         </>
       )}
 

@@ -2,6 +2,7 @@ import validator from "validator";
 import User from "../models/User.js";
 import doctorModel from "../model/doctorModel.js";
 import { signUserToken } from "../middleware/auth.js";
+import { recordAuditLog } from "../models/AuditLog.js";
 import {
   isValidName,
   isValidIndianPhone,
@@ -100,6 +101,15 @@ export const register = async (req, res) => {
     });
 
     const token = signUserToken(newUser);
+    await recordAuditLog({
+      actorId: newUser._id,
+      actorRole: "Patient",
+      actorName: newUser.name,
+      action: "PATIENT_REGISTERED",
+      entityType: "User",
+      entityId: newUser._id,
+      details: { uhid: newUser.uhid, source: "Self-Register" },
+    });
     return res.status(201).json({
       success: true,
       message: `Patient registered successfully (${newUser.uhid})`,

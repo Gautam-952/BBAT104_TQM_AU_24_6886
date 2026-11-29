@@ -3,6 +3,7 @@ import { v2 as cloudinary } from "cloudinary";
 import doctorModel from "../model/doctorModel.js";
 import User from "../models/User.js";
 import { assignUniqueDoctorCabin } from "./usersController.js";
+import { recordAuditLog } from "../models/AuditLog.js";
 import {
   isValidName,
   isValidIndianPhone,
@@ -160,6 +161,20 @@ const addDoctor = async (req, res) => {
     newDoctor.userId = createdUser._id;
     if (cleanPhone) newDoctor.phone = cleanPhone;
     await newDoctor.save();
+
+    await recordAuditLog({
+      actorId: req.user?._id,
+      actorRole: req.user?.role || "Admin",
+      actorName: req.user?.name || "Admin",
+      action: "DOCTOR_PROVISIONED",
+      entityType: "Doctor",
+      entityId: newDoctor._id,
+      details: {
+        name: newDoctor.name,
+        cabinCode: newDoctor.cabinCode,
+        speciality: newDoctor.speciality,
+      },
+    });
 
     res
       .status(201)

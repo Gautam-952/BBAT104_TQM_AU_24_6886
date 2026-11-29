@@ -6,6 +6,7 @@
   "main": "server.js",
   "scripts": {
     "test": "node --test tests/*.test.js",
+    "seed": "node config/seed.js",
     "start": "nodemon server.js",
     "server": "nodemon server.js"
   },

@@ -29,7 +29,10 @@ const appointmentSchema = new mongoose.Schema(
       default: "Scheduled",
     },
     checkedIn: { type: Boolean, default: false },
+    bookedAt: { type: Date, default: Date.now },
     checkedInAt: { type: Date, default: null },
+    completedAt: { type: Date, default: null },
+    billedAt: { type: Date, default: null },
     cancelled: { type: Boolean, default: false },
     payment: { type: Boolean, default: false },
     isCompleted: { type: Boolean, default: false },
@@ -78,6 +81,10 @@ appointmentSchema.pre("validate", function (next) {
     this.checkedIn = true;
   } else {
     this.status = "Scheduled";
+  }
+
+  if (!this.bookedAt) {
+    this.bookedAt = this.createdAt || new Date();
   }
 
   next();

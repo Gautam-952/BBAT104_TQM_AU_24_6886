@@ -11,6 +11,7 @@ import billingRouter from "./routes/billingRoute.js";
 import dashboardRouter from "./routes/dashboardRoute.js";
 import doctorsRouter from "./routes/doctorsRoute.js";
 import facilityRouter from "./routes/facilityRoute.js";
+import auditRouter from "./routes/auditRoute.js";
 
 export const createApp = () => {
   const app = express();
@@ -28,6 +29,7 @@ export const createApp = () => {
   app.use("/api/dashboard", dashboardRouter);
   app.use("/api/doctors", doctorsRouter);
   app.use("/api/facilities", facilityRouter);
+  app.use("/api/audit-logs", auditRouter);
   app.use("/api/admin", adminRouter);
 
   app.get("/", (req, res) => {

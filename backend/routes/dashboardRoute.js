@@ -1,10 +1,19 @@
 import express from "express";
-import { getRoleDashboard } from "../controllers/dashboardController.js";
+import {
+  getRoleDashboard,
+  getOperationalKpis,
+} from "../controllers/dashboardController.js";
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
 
 const dashboardRouter = express.Router();
 
 dashboardRouter.get("/", authenticate, getRoleDashboard);
+dashboardRouter.get(
+  "/kpis",
+  authenticate,
+  authorizeRoles("Admin", "Receptionist", "Doctor"),
+  getOperationalKpis
+);
 dashboardRouter.get(
   "/admin",
   authenticate,

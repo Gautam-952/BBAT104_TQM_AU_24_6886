@@ -1,6 +1,7 @@
 import Facility from "../models/Facility.js";
 import User from "../models/User.js";
 import appointmentModel from "../model/appointmentModel.js";
+import { recordAuditLog } from "../models/AuditLog.js";
 
 /**
  * GET /api/facilities
@@ -223,6 +224,21 @@ export const allocateBed = async (req, res) => {
       await linkedAppt.save();
     }
 
+    await recordAuditLog({
+      actorId: req.user._id,
+      actorRole: req.user.role,
+      actorName: req.user.name,
+      action: "BED_ALLOCATED",
+      entityType: "Facility",
+      entityId: bed._id,
+      details: {
+        bedCode: bed.unitCode,
+        wardType: bed.wardType,
+        patientUhid: patient.uhid,
+        appointmentId: linkedAppt ? String(linkedAppt._id) : null,
+      },
+    });
+
     return res.status(200).json({
       success: true,
       message: `Bed ${bed.unitCode} (${bed.wardType}) allocated to ${patient.name}`,
@@ -257,6 +273,16 @@ export const releaseBed = async (req, res) => {
     bed.occupantAppointmentId = null;
     bed.assignedAt = null;
     await bed.save();
+
+    await recordAuditLog({
+      actorId: req.user._id,
+      actorRole: req.user.role,
+      actorName: req.user.name,
+      action: "BED_DISCHARGED",
+      entityType: "Facility",
+      entityId: bed._id,
+      details: { bedCode: bed.unitCode, wardType: bed.wardType },
+    });
 
     return res.status(200).json({
       success: true,

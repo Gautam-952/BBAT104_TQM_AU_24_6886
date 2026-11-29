@@ -3,6 +3,7 @@ import Consultation from "../models/Consultation.js";
 import doctorModel from "../model/doctorModel.js";
 import appointmentModel from "../model/appointmentModel.js";
 import Facility from "../models/Facility.js";
+import { recordAuditLog } from "../models/AuditLog.js";
 
 const ALLOWED_PAYMENT_MODES = ["Cash", "UPI", "Card"];
 
@@ -214,12 +215,29 @@ export const generateBillForAppointment = async (req, res) => {
       grandTotal: breakdown.grandTotal,
       totalAmount: breakdown.grandTotal,
       status: "Pending",
+      generatedAt: new Date(),
       createdBy: req.user._id,
     });
 
     appointment.status = "Billed";
+    appointment.billedAt = bill.generatedAt;
     appointment.amount = breakdown.grandTotal;
     await appointment.save();
+
+    await recordAuditLog({
+      actorId: req.user._id,
+      actorRole: req.user.role,
+      actorName: req.user.name,
+      action: "BILL_GENERATED",
+      entityType: "Bill",
+      entityId: bill._id,
+      details: {
+        billNumber: bill.billNumber,
+        appointmentId: String(appointment._id),
+        patientUhid: bill.patientUhid,
+        grandTotal: bill.grandTotal,
+      },
+    });
 
     return res.status(201).json({
       success: true,
@@ -404,7 +422,7 @@ export const payBill = async (req, res) => {
     }
 
     // Automatically discharge / free any Ward Bed occupied by this patient
-    await Facility.updateMany(
+    const bedDischargeRes = await Facility.updateMany(
       {
         category: "Ward Bed",
         $or: [
@@ -422,6 +440,37 @@ export const payBill = async (req, res) => {
         },
       }
     );
+
+    await recordAuditLog({
+      actorId: req.user._id,
+      actorRole: req.user.role,
+      actorName: req.user.name,
+      action: "BILL_MARKED_PAID",
+      entityType: "Bill",
+      entityId: bill._id,
+      details: {
+        billNumber: bill.billNumber,
+        paymentMode: mode,
+        grandTotal: bill.grandTotal,
+        paidAt: bill.paidAt,
+      },
+    });
+
+    if (bedDischargeRes?.modifiedCount > 0 || bill.bedCode) {
+      await recordAuditLog({
+        actorId: req.user._id,
+        actorRole: req.user.role,
+        actorName: req.user.name,
+        action: "BED_DISCHARGED",
+        entityType: "Facility",
+        entityId: bill.bedCode || String(bill.patientId),
+        details: {
+          bedCode: bill.bedCode || "Inpatient Bed",
+          trigger: "Bill Payment",
+          billNumber: bill.billNumber,
+        },
+      });
+    }
 
     return res.status(200).json({
       success: true,
