@@ -17,7 +17,8 @@ const SPECIALITIES = [
 ];
 
 const DoctorsManagement = () => {
-  const { currencySymbol, getDoctorsData } = useContext(AppContext);
+  const { currencySymbol, refreshHospitalData, syncVersion } =
+    useContext(AppContext);
   const [doctors, setDoctors] = useState([]);
   const [search, setSearch] = useState("");
   const [specialityFilter, setSpecialityFilter] = useState("All");
@@ -47,7 +48,7 @@ const DoctorsManagement = () => {
 
   useEffect(() => {
     loadDoctors();
-  }, []);
+  }, [syncVersion]);
 
   const handleAddDoctor = async (e) => {
     e.preventDefault();
@@ -81,7 +82,7 @@ const DoctorsManagement = () => {
         setPassword("");
         setAbout("");
         loadDoctors();
-        getDoctorsData();
+        refreshHospitalData();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to add doctor");
@@ -98,7 +99,7 @@ const DoctorsManagement = () => {
       if (data.success) {
         toast.success(data.message);
         loadDoctors();
-        getDoctorsData();
+        refreshHospitalData();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to update availability");

@@ -45,8 +45,14 @@ const VisitTimeline = ({ status, isPaid }) => {
 };
 
 const MyAppointments = () => {
-  const { token, userData, getDoctorsData, currencySymbol } =
-    useContext(AppContext);
+  const {
+    token,
+    userData,
+    getDoctorsData,
+    refreshHospitalData,
+    syncVersion,
+    currencySymbol,
+  } = useContext(AppContext);
   const [appointments, setAppointments] = useState([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
@@ -100,7 +106,7 @@ const MyAppointments = () => {
       if (data.success) {
         toast.success(data.message);
         getUsersAppointments();
-        getDoctorsData();
+        refreshHospitalData();
       } else {
         toast.error(data.message);
       }
@@ -114,7 +120,7 @@ const MyAppointments = () => {
       getUsersAppointments();
       getDoctorsData();
     }
-  }, [token, userData, search, statusFilter]);
+  }, [token, userData, search, statusFilter, syncVersion]);
 
   return (
     <div className="space-y-4 pb-10">

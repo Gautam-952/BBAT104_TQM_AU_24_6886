@@ -150,7 +150,7 @@ const addDoctor = async (req, res) => {
         .json({ success: false, message: cabinErr.message });
     }
 
-    await userModel.create({
+    const createdUser = await userModel.create({
       name: cleanName,
       email: cleanEmail,
       password: String(password),
@@ -159,6 +159,10 @@ const addDoctor = async (req, res) => {
       doctorId: newDoctor._id,
       image: imageUrl,
     });
+
+    newDoctor.userId = createdUser._id;
+    if (cleanPhone) newDoctor.phone = cleanPhone;
+    await newDoctor.save();
 
     res
       .status(201)

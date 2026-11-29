@@ -63,7 +63,11 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
     const cabins = await Facility.find({ category: "Doctor Cabin" });
     const beds = await Facility.find({ category: "Ward Bed" });
     const adminCabins = await Facility.find({ category: "Admin Cabin" });
-    assert.equal(cabins.length, 5);
+    const doctorProfilesCount = await doctorModel.countDocuments();
+    const doctorUsersCount = await User.countDocuments({ role: "Doctor" });
+    assert.equal(doctorProfilesCount, 6);
+    assert.equal(doctorUsersCount, 6);
+    assert.equal(cabins.length, 6);
     assert.equal(beds.length, 8);
     assert.equal(adminCabins.length, 2);
     assert.equal(beds.filter((b) => b.status === "Occupied").length, 2);
@@ -769,5 +773,109 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
 
     const userCount = await User.countDocuments({ phone: "9811223344" });
     assert.equal(userCount, 1);
+  });
+
+  it("maintains single source of truth across GET /api/doctors, GET /api/users?role=Doctor, Doctor Cabins & Dashboard KPIs", async () => {
+    const [docsRes, docUsersRes, facRes, adminDashRes] = await Promise.all([
+      request(app).get("/api/doctors"),
+      request(app)
+        .get("/api/users")
+        .query({ role: "Doctor" })
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/facilities")
+        .query({ category: "Doctor Cabin" })
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/dashboard/admin")
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
+
+    assert.equal(docsRes.status, 200);
+    assert.equal(docUsersRes.status, 200);
+    assert.equal(facRes.status, 200);
+    assert.equal(adminDashRes.status, 200);
+
+    const beforeCount = docsRes.body.doctors.length;
+    assert.ok(beforeCount >= 6);
+    assert.equal(docUsersRes.body.users.length, beforeCount);
+    assert.equal(facRes.body.units.length, beforeCount);
+    assert.equal(adminDashRes.body.kpis.doctors, beforeCount);
+
+    // Every doctor in BOTH endpoints carries cabinCode, speciality, fees, email, phone & available
+    for (const d of docsRes.body.doctors) {
+      assert.ok(d.cabinCode);
+      assert.ok(d.speciality);
+      assert.ok(typeof d.fees === "number");
+      assert.ok(d.email);
+      assert.equal(typeof d.available, "boolean");
+    }
+    for (const u of docUsersRes.body.users) {
+      assert.ok(u.cabinCode);
+      assert.ok(u.speciality);
+      assert.ok(typeof u.fees === "number");
+      assert.ok(u.email);
+      assert.equal(typeof u.available, "boolean");
+    }
+
+    // Admin adds another Doctor via POST /api/doctors -> all 4 views increment by +1 immediately
+    const addNextDoc = await request(app)
+      .post("/api/doctors")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        name: "Dr Tanvi Kulkarni",
+        email: "tanvi.kulkarni@hms.com",
+        password: "doctor123",
+        phone: "9876543999",
+        speciality: "Orthopedist",
+        fee: 800,
+      });
+    assert.equal(addNextDoc.status, 201);
+
+    const [docsAfter, docUsersAfter, facAfter, dashAfter] = await Promise.all([
+      request(app).get("/api/doctors"),
+      request(app)
+        .get("/api/users")
+        .query({ role: "Doctor" })
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/facilities")
+        .query({ category: "Doctor Cabin" })
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/dashboard/admin")
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
+
+    assert.equal(docsAfter.body.doctors.length, beforeCount + 1);
+    assert.equal(docUsersAfter.body.users.length, beforeCount + 1);
+    assert.equal(facAfter.body.units.length, beforeCount + 1);
+    assert.equal(dashAfter.body.kpis.doctors, beforeCount + 1);
+
+    // Atomic delete via DELETE /api/users/:id removes User + Doctor + Cabin
+    const createdDocUser = docUsersAfter.body.users.find(
+      (u) => u.email === "tanvi.kulkarni@hms.com"
+    );
+    assert.ok(createdDocUser?._id);
+    const delRes = await request(app)
+      .delete(`/api/users/${createdDocUser._id}`)
+      .set("Authorization", `Bearer ${adminToken}`);
+    assert.equal(delRes.status, 200);
+
+    const [docsFinal, docUsersFinal, facFinal] = await Promise.all([
+      request(app).get("/api/doctors"),
+      request(app)
+        .get("/api/users")
+        .query({ role: "Doctor" })
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/facilities")
+        .query({ category: "Doctor Cabin" })
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
+
+    assert.equal(docsFinal.body.doctors.length, beforeCount);
+    assert.equal(docUsersFinal.body.users.length, beforeCount);
+    assert.equal(facFinal.body.units.length, beforeCount);
   });
 });

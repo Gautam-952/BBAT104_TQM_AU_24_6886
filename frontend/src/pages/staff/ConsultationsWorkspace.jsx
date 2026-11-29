@@ -51,7 +51,8 @@ const DEFAULT_CATALOG = [
 ];
 
 const ConsultationsWorkspace = () => {
-  const { userData, currencySymbol } = useContext(AppContext);
+  const { userData, currencySymbol, refreshHospitalData, syncVersion } =
+    useContext(AppContext);
   const isDoctor = userData?.role === "Doctor";
   const [searchParams] = useSearchParams();
 
@@ -113,7 +114,7 @@ const ConsultationsWorkspace = () => {
 
   useEffect(() => {
     if (userData) loadData();
-  }, [userData, search]);
+  }, [userData, search, syncVersion]);
 
   const medicineSubtotal = useMemo(
     () =>
@@ -188,6 +189,7 @@ const ConsultationsWorkspace = () => {
         setMedicines([]);
         setAdmissionRecommended(false);
         loadData();
+        refreshHospitalData();
       }
     } catch (err) {
       toast.error(

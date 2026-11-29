@@ -22,6 +22,7 @@ export const getRoleDashboard = async (req, res) => {
     if (role === "Admin") {
       const [
         totalDoctors,
+        activeDoctors,
         totalPatients,
         totalUsers,
         appointments,
@@ -29,6 +30,7 @@ export const getRoleDashboard = async (req, res) => {
         facilities,
       ] = await Promise.all([
         doctorModel.countDocuments(),
+        doctorModel.countDocuments({ available: { $ne: false } }),
         User.countDocuments({ role: "Patient" }),
         User.countDocuments(),
         appointmentModel.find({}).sort({ date: -1 }).lean(),
@@ -69,6 +71,7 @@ export const getRoleDashboard = async (req, res) => {
         role,
         kpis: {
           doctors: totalDoctors,
+          activeDoctors,
           patients: totalPatients,
           users: totalUsers,
           appointments: appointments.length,
@@ -129,14 +132,21 @@ export const getRoleDashboard = async (req, res) => {
     }
 
     if (role === "Receptionist") {
-      const [totalPatients, totalDoctors, appointments, bills, facilities] =
-        await Promise.all([
-          User.countDocuments({ role: "Patient" }),
-          doctorModel.countDocuments({ available: true }),
-          appointmentModel.find({}).sort({ date: -1 }).lean(),
-          Bill.find({}).lean(),
-          Facility.find({}).lean(),
-        ]);
+      const [
+        totalPatients,
+        totalDoctors,
+        activeDoctors,
+        appointments,
+        bills,
+        facilities,
+      ] = await Promise.all([
+        User.countDocuments({ role: "Patient" }),
+        doctorModel.countDocuments(),
+        doctorModel.countDocuments({ available: { $ne: false } }),
+        appointmentModel.find({}).sort({ date: -1 }).lean(),
+        Bill.find({}).lean(),
+        Facility.find({}).lean(),
+      ]);
 
       const wardBeds = facilities.filter((f) => f.category === "Ward Bed");
       const doctorCabins = facilities.filter((f) => f.category === "Doctor Cabin");
@@ -146,7 +156,9 @@ export const getRoleDashboard = async (req, res) => {
         role,
         kpis: {
           patients: totalPatients,
-          availableDoctors: totalDoctors,
+          doctors: totalDoctors,
+          activeDoctors,
+          availableDoctors: activeDoctors,
           todayAppointments: appointments.filter((a) => a.slotDate === todaySlot)
             .length,
           checkedInCount: appointments.filter(

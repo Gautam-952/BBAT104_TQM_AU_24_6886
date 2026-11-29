@@ -23,6 +23,7 @@ const Appointments = () => {
     currencySymbol,
     token,
     getDoctorsData,
+    refreshHospitalData,
     setAuthSession,
   } = useContext(AppContext);
   const daysOfWeek = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -163,7 +164,7 @@ const Appointments = () => {
           toast.success(data.message);
           setSlotTime("");
           setGuestConfirmation(data);
-          await Promise.all([getDoctorsData(), fetchLiveBookedSlots()]);
+          await Promise.all([refreshHospitalData(), fetchLiveBookedSlots()]);
         } else {
           toast.error(data.message);
         }
@@ -179,7 +180,7 @@ const Appointments = () => {
 
       if (data.success) {
         toast.success(data.message);
-        await Promise.all([getDoctorsData(), fetchLiveBookedSlots()]);
+        await Promise.all([refreshHospitalData(), fetchLiveBookedSlots()]);
         navigate("/my-appointments");
       } else {
         toast.error(data.message);

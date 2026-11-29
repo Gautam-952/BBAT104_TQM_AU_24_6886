@@ -1,5 +1,6 @@
 import doctorModel from "../model/doctorModel.js";
 import appointmentModel from "../model/appointmentModel.js";
+import User from "../models/User.js";
 import { login as authLogin } from "./authController.js";
 
 const changeAvailabilities = async (req, res) => {
@@ -40,16 +41,31 @@ const doctorList = async (req, res) => {
 
     let doctors = await doctorModel
       .find(filter)
-      .select(["-password", "-email"])
+      .select("-password")
       .sort({ date: -1, _id: -1 })
       .lean();
 
-    doctors = doctors.map((d) => ({
-      ...d,
-      available: d.available !== false,
-      fees: d.fees ?? d.fee ?? 600,
-      fee: d.fee ?? d.fees ?? 600,
-    }));
+    const docUsers = await User.find({ role: "Doctor" })
+      .select("doctorId email phone")
+      .lean();
+    const userByDocId = new Map(docUsers.map((u) => [String(u.doctorId || ""), u]));
+    const userByEmail = new Map(
+      docUsers.map((u) => [String(u.email || "").toLowerCase(), u])
+    );
+
+    doctors = doctors.map((d) => {
+      const linked =
+        userByDocId.get(String(d._id)) ||
+        userByEmail.get(String(d.email || "").toLowerCase());
+      return {
+        ...d,
+        available: d.available !== false,
+        fees: d.fees ?? d.fee ?? 600,
+        fee: d.fee ?? d.fees ?? 600,
+        phone: d.phone || linked?.phone || "",
+        userId: d.userId || linked?._id || null,
+      };
+    });
 
     if (search && search.trim()) {
       const q = search.trim().toLowerCase();

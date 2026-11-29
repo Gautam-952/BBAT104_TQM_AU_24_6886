@@ -31,8 +31,39 @@ export const listUsers = async (req, res) => {
 
     const users = await User.find(filter)
       .select("-password")
-      .sort({ createdAt: -1 });
-    return res.status(200).json({ success: true, users });
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const doctorProfiles = await doctorModel
+      .find({})
+      .select("-password")
+      .lean();
+    const docById = new Map(doctorProfiles.map((d) => [String(d._id), d]));
+    const docByEmail = new Map(
+      doctorProfiles.map((d) => [String(d.email).toLowerCase(), d])
+    );
+
+    const enrichedUsers = users.map((u) => {
+      if (u.role !== "Doctor") return u;
+      const prof =
+        docById.get(String(u.doctorId || "")) ||
+        docByEmail.get(String(u.email || "").toLowerCase());
+      if (!prof) return u;
+      return {
+        ...u,
+        doctorId: u.doctorId || prof._id,
+        cabinCode: prof.cabinCode || "",
+        speciality: prof.speciality || "General Physician",
+        fees: prof.fees ?? prof.fee ?? 600,
+        fee: prof.fee ?? prof.fees ?? 600,
+        available: prof.available !== false,
+        degree: prof.degree || "MBBS, MD",
+        experience: prof.experience || "5 Years",
+        image: prof.image || u.image,
+      };
+    });
+
+    return res.status(200).json({ success: true, users: enrichedUsers });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
@@ -228,6 +259,12 @@ export const createUserByAdmin = async (req, res) => {
       doctorId: linkedDoctorId,
     });
 
+    if (linkedDoctorProfile) {
+      linkedDoctorProfile.userId = created._id;
+      if (cleanPhone) linkedDoctorProfile.phone = cleanPhone;
+      await linkedDoctorProfile.save();
+    }
+
     return res.status(201).json({
       success: true,
       message: `${role} account created successfully`,
@@ -260,7 +297,20 @@ export const createUserByAdmin = async (req, res) => {
 export const updateUserByAdmin = async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, role, phone, gender, dob, bloodGroup } = req.body || {};
+    const {
+      name,
+      role,
+      phone,
+      gender,
+      dob,
+      bloodGroup,
+      speciality,
+      fee,
+      fees,
+      available,
+      degree,
+      experience,
+    } = req.body || {};
 
     const user = await User.findById(id);
     if (!user) {
@@ -311,6 +361,28 @@ export const updateUserByAdmin = async (req, res) => {
     if (bloodGroup !== undefined) user.bloodGroup = bloodGroup;
 
     await user.save();
+
+    if (user.role === "Doctor" && user.doctorId) {
+      const docUpdate = {
+        name: user.name,
+        ...(user.phone ? { phone: user.phone } : {}),
+      };
+      if (speciality) docUpdate.speciality = String(speciality).trim();
+      if (degree) docUpdate.degree = String(degree).trim();
+      if (experience) docUpdate.experience = String(experience).trim();
+      if (fee !== undefined || fees !== undefined) {
+        const parsed = Number(fee ?? fees);
+        if (!Number.isNaN(parsed) && parsed >= 0) {
+          docUpdate.fee = parsed;
+          docUpdate.fees = parsed;
+        }
+      }
+      if (available !== undefined) {
+        docUpdate.available = Boolean(available);
+      }
+      await doctorModel.findByIdAndUpdate(user.doctorId, docUpdate);
+    }
+
     return res.status(200).json({
       success: true,
       message: "User updated successfully",
@@ -338,6 +410,13 @@ export const deleteUserByAdmin = async (req, res) => {
       return res
         .status(404)
         .json({ success: false, message: "User not found" });
+    }
+    if (deleted.role === "Doctor" && deleted.doctorId) {
+      await Facility.deleteMany({
+        category: "Doctor Cabin",
+        assignedDoctorId: deleted.doctorId,
+      });
+      await doctorModel.findByIdAndDelete(deleted.doctorId);
     }
     return res
       .status(200)

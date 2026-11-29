@@ -22,7 +22,8 @@ const STATUS_STYLE = {
 };
 
 const FacilitiesWorkspace = () => {
-  const { userData, currencySymbol } = useContext(AppContext);
+  const { userData, currencySymbol, refreshHospitalData, syncVersion } =
+    useContext(AppContext);
   const role = userData?.role;
   const isAdmin = role === "Admin";
   const canAllocate = role === "Receptionist" || role === "Admin";
@@ -85,7 +86,7 @@ const FacilitiesWorkspace = () => {
 
   useEffect(() => {
     if (userData) loadFacilities();
-  }, [userData, categoryFilter, statusFilter]);
+  }, [userData, categoryFilter, statusFilter, syncVersion]);
 
   const handleAllocateSubmit = async (e) => {
     e.preventDefault();
@@ -105,6 +106,7 @@ const FacilitiesWorkspace = () => {
         setAllocPatientId("");
         setAllocAppointmentId("");
         loadFacilities();
+        refreshHospitalData();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Bed allocation failed");
@@ -119,6 +121,7 @@ const FacilitiesWorkspace = () => {
       if (data.success) {
         toast.success(data.message);
         loadFacilities();
+        refreshHospitalData();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to release bed");
@@ -134,6 +137,7 @@ const FacilitiesWorkspace = () => {
       if (data.success) {
         toast.success(data.message);
         loadFacilities();
+        refreshHospitalData();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Status update failed");
@@ -155,6 +159,7 @@ const FacilitiesWorkspace = () => {
         setUnitCode("");
         setLabel("");
         loadFacilities();
+        refreshHospitalData();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to add facility unit");

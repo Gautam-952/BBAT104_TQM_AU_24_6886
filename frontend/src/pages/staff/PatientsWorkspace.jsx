@@ -10,7 +10,7 @@ import {
 } from "../../utils/validators.js";
 
 const PatientsWorkspace = () => {
-  const { userData } = useContext(AppContext);
+  const { userData, refreshHospitalData, syncVersion } = useContext(AppContext);
   const canRegister =
     userData?.role === "Receptionist" || userData?.role === "Admin";
   const isDoctor = userData?.role === "Doctor";
@@ -46,7 +46,7 @@ const PatientsWorkspace = () => {
 
   useEffect(() => {
     if (userData) loadPatients();
-  }, [userData, search, bloodGroup]);
+  }, [userData, search, bloodGroup, syncVersion]);
 
   const handleRegisterPatient = async (e) => {
     e.preventDefault();
@@ -77,6 +77,7 @@ const PatientsWorkspace = () => {
         setNameError("");
         setPhoneError("");
         loadPatients();
+        refreshHospitalData();
       }
     } catch (err) {
       toast.error(

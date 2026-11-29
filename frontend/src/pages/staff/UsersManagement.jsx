@@ -12,7 +12,7 @@ import {
 
 const UsersManagement = () => {
   const navigate = useNavigate();
-  const { getDoctorsData } = useContext(AppContext);
+  const { refreshHospitalData, syncVersion } = useContext(AppContext);
   const [users, setUsers] = useState([]);
   const [roleFilter, setRoleFilter] = useState("All");
   const [search, setSearch] = useState("");
@@ -44,7 +44,7 @@ const UsersManagement = () => {
 
   useEffect(() => {
     loadUsers();
-  }, [roleFilter, search]);
+  }, [roleFilter, search, syncVersion]);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -82,9 +82,7 @@ const UsersManagement = () => {
         setNameError("");
         setPhoneError("");
         loadUsers();
-        if (role === "Doctor") {
-          getDoctorsData();
-        }
+        await refreshHospitalData();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to create user");
@@ -97,6 +95,7 @@ const UsersManagement = () => {
       if (data.success) {
         toast.success(data.message);
         loadUsers();
+        await refreshHospitalData();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to delete user");
@@ -277,7 +276,7 @@ const UsersManagement = () => {
               <th className="py-3 px-4">Name</th>
               <th className="py-3 px-4">Email</th>
               <th className="py-3 px-4">Role</th>
-              <th className="py-3 px-4">UHID</th>
+              <th className="py-3 px-4">UHID / Cabin</th>
               <th className="py-3 px-4">Phone</th>
               <th className="py-3 px-4">Action</th>
             </tr>
@@ -285,7 +284,14 @@ const UsersManagement = () => {
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {users.map((u) => (
               <tr key={u._id}>
-                <td className="py-3 px-4 font-medium">{u.name}</td>
+                <td className="py-3 px-4 font-medium">
+                  <p>{u.name}</p>
+                  {u.role === "Doctor" && u.speciality && (
+                    <p className="text-xs text-slate-400">
+                      {u.speciality} · ₹{u.fees ?? u.fee ?? 600}
+                    </p>
+                  )}
+                </td>
                 <td className="py-3 px-4 text-slate-500">{u.email}</td>
                 <td className="py-3 px-4">
                   <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary">
@@ -293,7 +299,7 @@ const UsersManagement = () => {
                   </span>
                 </td>
                 <td className="py-3 px-4 font-mono text-xs">
-                  {u.uhid || "—"}
+                  {u.uhid || u.cabinCode || "—"}
                 </td>
                 <td className="py-3 px-4">{u.phone || "—"}</td>
                 <td className="py-3 px-4">

@@ -5,7 +5,8 @@ import { AppContext } from "../../context/AppContext.jsx";
 import { toast } from "react-toastify";
 
 const BillingWorkspace = () => {
-  const { userData, currencySymbol } = useContext(AppContext);
+  const { userData, currencySymbol, refreshHospitalData, syncVersion } =
+    useContext(AppContext);
   const role = userData?.role;
   const canProcessBilling = role === "Receptionist";
   const isAdminAudit = role === "Admin";
@@ -55,7 +56,7 @@ const BillingWorkspace = () => {
 
   useEffect(() => {
     if (userData) loadBills();
-  }, [userData, search, statusFilter]);
+  }, [userData, search, statusFilter, syncVersion]);
 
   const openBillPreview = async (appointmentId, customGstPct = gstPercent) => {
     try {
@@ -84,6 +85,7 @@ const BillingWorkspace = () => {
         toast.success(data.message);
         setPreviewData(null);
         loadBills();
+        refreshHospitalData();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to generate bill");
@@ -101,6 +103,7 @@ const BillingWorkspace = () => {
       if (data.success) {
         toast.success(data.message);
         loadBills();
+        refreshHospitalData();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Payment failed");

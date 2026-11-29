@@ -36,8 +36,14 @@ const STATUS_BADGE = {
 };
 
 const AppointmentsWorkspace = () => {
-  const { userData, doctors, getDoctorsData, currencySymbol } =
-    useContext(AppContext);
+  const {
+    userData,
+    doctors,
+    getDoctorsData,
+    refreshHospitalData,
+    syncVersion,
+    currencySymbol,
+  } = useContext(AppContext);
   const navigate = useNavigate();
   const role = userData?.role;
   const canBookForPatient = role === "Receptionist" || role === "Admin";
@@ -89,7 +95,7 @@ const AppointmentsWorkspace = () => {
 
   useEffect(() => {
     if (userData) loadData();
-  }, [userData, search, statusFilter]);
+  }, [userData, search, statusFilter, syncVersion]);
 
   const toSlotDate = (isoDate) => {
     const [y, m, d] = isoDate.split("-");
@@ -108,6 +114,7 @@ const AppointmentsWorkspace = () => {
       if (data.success) {
         toast.success(data.message);
         loadData();
+        refreshHospitalData();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Booking failed");
@@ -120,6 +127,7 @@ const AppointmentsWorkspace = () => {
       if (data.success) {
         toast.success(data.message);
         loadData();
+        refreshHospitalData();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Check-In failed");
@@ -132,6 +140,7 @@ const AppointmentsWorkspace = () => {
       if (data.success) {
         toast.success(data.message);
         loadData();
+        refreshHospitalData();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Cancel failed");
@@ -153,6 +162,7 @@ const AppointmentsWorkspace = () => {
         toast.success(data.message);
         setRescheduleTarget(null);
         loadData();
+        refreshHospitalData();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Reschedule failed");
@@ -186,6 +196,7 @@ const AppointmentsWorkspace = () => {
         toast.success(data.message);
         setPreviewData(null);
         loadData();
+        refreshHospitalData();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Bill generation failed");

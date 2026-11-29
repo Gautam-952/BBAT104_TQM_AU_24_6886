@@ -23,6 +23,8 @@ const doctorSchema = new mongoose.Schema(
     fee: { type: Number, required: true, min: 0 },
     fees: { type: Number, min: 0 },
     cabinCode: { type: String, default: "" },
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    phone: { type: String, default: "" },
     address: { type: Object, required: true },
     date: { type: Number, required: true },
     slots_booked: { type: Object, default: {} },

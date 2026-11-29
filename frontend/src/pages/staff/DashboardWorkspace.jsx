@@ -44,7 +44,7 @@ const KpiCard = ({ title, value, icon: Icon, subtitle, onClick }) => (
 );
 
 const DashboardWorkspace = () => {
-  const { userData, currencySymbol } = useContext(AppContext);
+  const { userData, currencySymbol, syncVersion } = useContext(AppContext);
   const [dash, setDash] = useState(null);
   const [loading, setLoading] = useState(true);
   const [searchFilter, setSearchFilter] = useState("");
@@ -52,7 +52,7 @@ const DashboardWorkspace = () => {
 
   useEffect(() => {
     const load = async () => {
-      setLoading(true);
+      setLoading((prev) => (dash ? false : prev));
       try {
         const endpoint =
           userData?.role === "Admin"
@@ -69,7 +69,7 @@ const DashboardWorkspace = () => {
       }
     };
     if (userData) load();
-  }, [userData]);
+  }, [userData, syncVersion]);
 
   if (loading) {
     return (
