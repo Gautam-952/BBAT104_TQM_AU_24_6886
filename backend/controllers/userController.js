@@ -150,8 +150,11 @@ const bookAppointment = async (req, res) => {
     slots_booked[slotDate] = [...(slots_booked[slotDate] || []), slotTime];
 
     const userData = await userModel.findById(userId).select("-password");
+    const doctorFee = Number(docData.fees ?? docData.fee ?? 0);
     const cleanDoc = docData.toObject();
     delete cleanDoc.slots_booked;
+    cleanDoc.fees = doctorFee;
+    cleanDoc.fee = doctorFee;
 
     const appointmentData = {
       patientId: userData._id,
@@ -162,26 +165,13 @@ const bookAppointment = async (req, res) => {
       userData: userData.toObject(),
       docData: cleanDoc,
       patientUhid: userData.uhid || "",
-      amount: docData.fee,
+      amount: doctorFee,
       date: Date.now(),
       status: "Scheduled",
     };
     const newAppointment = new appointmentModel(appointmentData);
     await newAppointment.save();
     await doctorModel.findByIdAndUpdate(docId, { slots_booked });
-
-    await Bill.create({
-      appointmentId: newAppointment._id,
-      patientId: userData._id,
-      patientName: userData.name,
-      patientUhid: userData.uhid || "",
-      doctorName: docData.name,
-      items: [{ description: `Consultation - ${docData.name}`, amount: docData.fee }],
-      totalAmount: docData.fee,
-      status: "Pending",
-      paymentMethod: "Cash",
-      createdBy: userData._id,
-    });
 
     res.json({ success: true, message: "Appointment booked", appointment: newAppointment });
   } catch (error) {

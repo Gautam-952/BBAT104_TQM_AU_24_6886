@@ -7,12 +7,15 @@ import {
   listMyConsultations,
   getPatientConsultations,
   getConsultationById,
+  getMedicineCatalog,
 } from "../controllers/consultationController.js";
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
 
 const consultationRouter = express.Router();
 
 consultationRouter.use(authenticate);
+
+consultationRouter.get("/catalog", getMedicineCatalog);
 
 // Admin & Receptionist explicitly blocked (403 Forbidden) from clinical notes & prescriptions
 consultationRouter.post("/", authorizeRoles("Doctor"), createConsultation);

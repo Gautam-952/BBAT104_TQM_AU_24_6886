@@ -15,7 +15,7 @@ const formatSlotDate = (dateObj) => {
 };
 
 export const seedDatabase = async () => {
-  // 1. Ensure primary doctor profile exists for doctor@hms.com
+  // 1. Ensure primary doctor profile exists with fees = 600
   let primaryDocProfile = await doctorModel.findOne({
     email: "doctor@hms.com",
   });
@@ -32,14 +32,14 @@ export const seedDatabase = async () => {
       about:
         "Senior General Physician specializing in internal medicine, preventive care, and chronic disease management.",
       available: true,
-      fee: 500,
+      fee: 600,
+      fees: 600,
       address: { line1: "OPD Wing A, Room 102", line2: "Amrapali Medical Center" },
       date: Date.now(),
       slots_booked: {},
     });
   }
 
-  // Additional doctors for directory & calendar filtering
   const extraDoctors = [
     {
       name: "Dr Meera Nair",
@@ -50,6 +50,7 @@ export const seedDatabase = async () => {
       experience: "10 Years",
       about: "Specialist in women's health, maternal care, and diagnostics.",
       fee: 700,
+      fees: 700,
       address: { line1: "OPD Wing B, Room 204", line2: "Amrapali Medical Center" },
     },
     {
@@ -61,6 +62,7 @@ export const seedDatabase = async () => {
       experience: "12 Years",
       about: "Focused on migraine, stroke prevention, and neuro-rehabilitation.",
       fee: 900,
+      fees: 900,
       address: { line1: "Neuro Care Block, Room 301", line2: "Amrapali Medical Center" },
     },
     {
@@ -72,6 +74,7 @@ export const seedDatabase = async () => {
       experience: "6 Years",
       about: "Clinical and cosmetic dermatology specialist.",
       fee: 600,
+      fees: 600,
       address: { line1: "Skin & Care Wing, Room 115", line2: "Amrapali Medical Center" },
     },
     {
@@ -83,6 +86,7 @@ export const seedDatabase = async () => {
       experience: "9 Years",
       about: "Compassionate pediatric and adolescent care physician.",
       fee: 550,
+      fees: 550,
       address: { line1: "Child Care Wing, Room 108", line2: "Amrapali Medical Center" },
     },
   ];
@@ -100,7 +104,7 @@ export const seedDatabase = async () => {
     }
   }
 
-  // 2. Seed the 4 required default accounts if missing
+  // 2. Seed the 4 required default accounts
   const defaultUsers = [
     {
       name: "Hospital Admin",
@@ -130,6 +134,7 @@ export const seedDatabase = async () => {
       password: "patient123",
       role: "Patient",
       phone: "9876543213",
+      age: 28,
       gender: "Male",
       dob: "1998-05-14",
       bloodGroup: "O+",
@@ -149,7 +154,7 @@ export const seedDatabase = async () => {
     seededUsers[u.role] = existing;
   }
 
-  // 3. Seed sample appointments, consultation & bills if none exist
+  // 3. Seed realistic multi-stage OPD appointments, consultations & auto-calculated bills
   const apptCount = await appointmentModel.countDocuments();
   if (apptCount === 0 && seededUsers.Patient && seededUsers.Doctor) {
     const today = new Date();
@@ -164,6 +169,7 @@ export const seedDatabase = async () => {
 
     const patientUser = seededUsers.Patient;
     const doctorUser = seededUsers.Doctor;
+    const docFee = Number(primaryDocProfile.fees ?? primaryDocProfile.fee ?? 600);
     const docClean = primaryDocProfile.toObject();
     delete docClean.password;
     delete docClean.slots_booked;
@@ -180,7 +186,33 @@ export const seedDatabase = async () => {
       address: patientUser.address,
     };
 
-    const completedAppt = await appointmentModel.create({
+    // Stage 4: Billed & Paid visit (yesterday)
+    const billedMeds = [
+      {
+        name: "Paracetamol 500mg",
+        dosage: "1 Tablet BID",
+        durationDays: 3,
+        unitPrice: 50,
+        quantity: 2,
+      },
+      {
+        name: "Vitamin D3",
+        dosage: "1 Capsule Weekly",
+        durationDays: 30,
+        unitPrice: 150,
+        quantity: 1,
+      },
+    ];
+    const billedMedItems = billedMeds.map((m) => ({
+      ...m,
+      lineTotal: m.unitPrice * m.quantity,
+    }));
+    const medTotal1 = billedMedItems.reduce((s, m) => s + m.lineTotal, 0);
+    const subtotal1 = docFee + medTotal1;
+    const gst1 = Math.round(subtotal1 * 0.05);
+    const grandTotal1 = subtotal1 + gst1;
+
+    const billedAppt = await appointmentModel.create({
       patientId: patientUser._id,
       userId: String(patientUser._id),
       docId: String(primaryDocProfile._id),
@@ -189,54 +221,68 @@ export const seedDatabase = async () => {
       userData: userClean,
       docData: docClean,
       patientUhid: patientUser.uhid,
-      amount: primaryDocProfile.fee,
+      amount: grandTotal1,
       date: yesterday.getTime(),
-      status: "Completed",
+      status: "Billed",
       checkedIn: true,
       payment: true,
       isCompleted: true,
     });
 
-    const todayAppt = await appointmentModel.create({
+    const billedConsult = await Consultation.create({
+      appointmentId: billedAppt._id,
+      patientId: patientUser._id,
+      patientName: patientUser.name,
+      patientUhid: patientUser.uhid,
+      doctorId: doctorUser._id,
+      doctorProfileId: String(primaryDocProfile._id),
+      doctorName: doctorUser.name,
+      symptoms: "Mild fever and seasonal fatigue for 2 days",
+      diagnosis: "Viral Upper Respiratory Tract Infection",
+      clinicalNotes: "Hydration advised; monitor temperature every 6 hours.",
+      medicines: billedMeds,
+      followUpDate: tomorrowSlot.replace(/_/g, "-"),
+    });
+
+    await Bill.create({
+      appointmentId: billedAppt._id,
+      consultationId: billedConsult._id,
+      patientId: patientUser._id,
+      patientName: patientUser.name,
+      patientUhid: patientUser.uhid,
+      doctorId: String(primaryDocProfile._id),
+      doctorName: doctorUser.name,
+      consultationFee: docFee,
+      medicines: billedMedItems,
+      medicineTotal: medTotal1,
+      subtotal: subtotal1,
+      gstRate: 0.05,
+      gstAmount: gst1,
+      grandTotal: grandTotal1,
+      totalAmount: grandTotal1,
+      status: "Paid",
+      paymentMode: "UPI",
+      paidAt: new Date(),
+      createdBy: seededUsers.Receptionist?._id || seededUsers.Admin?._id,
+    });
+
+    // Stage 3: Completed visit awaiting Receptionist Generate Itemized Bill
+    const completedAppt = await appointmentModel.create({
       patientId: patientUser._id,
       userId: String(patientUser._id),
       docId: String(primaryDocProfile._id),
       slotDate: todaySlot,
-      slotTime: "11:00 AM",
+      slotTime: "10:00 AM",
       userData: userClean,
       docData: docClean,
       patientUhid: patientUser.uhid,
-      amount: primaryDocProfile.fee,
-      date: today.getTime(),
-      status: "Checked-In",
+      amount: docFee,
+      date: today.getTime() - 3600000,
+      status: "Completed",
       checkedIn: true,
       checkedInAt: new Date(),
       payment: false,
-      isCompleted: false,
-    });
-
-    const upcomingAppt = await appointmentModel.create({
-      patientId: patientUser._id,
-      userId: String(patientUser._id),
-      docId: String(primaryDocProfile._id),
-      slotDate: tomorrowSlot,
-      slotTime: "04:00 PM",
-      userData: userClean,
-      docData: docClean,
-      patientUhid: patientUser.uhid,
-      amount: primaryDocProfile.fee,
-      date: tomorrow.getTime(),
-      status: "Scheduled",
-      checkedIn: false,
-      payment: false,
-      isCompleted: false,
-    });
-
-    await doctorModel.findByIdAndUpdate(primaryDocProfile._id, {
-      slots_booked: {
-        [todaySlot]: ["11:00 AM"],
-        [tomorrowSlot]: ["04:00 PM"],
-      },
+      isCompleted: true,
     });
 
     await Consultation.create({
@@ -247,57 +293,69 @@ export const seedDatabase = async () => {
       doctorId: doctorUser._id,
       doctorProfileId: String(primaryDocProfile._id),
       doctorName: doctorUser.name,
-      symptoms: "Mild fever and seasonal fatigue for 2 days",
-      diagnosis: "Viral Upper Respiratory Tract Infection",
-      clinicalNotes: "Hydration advised; monitor temperature every 6 hours.",
-      prescriptions: [
+      symptoms: "Throat irritation and mild cough",
+      diagnosis: "Acute Pharyngitis",
+      clinicalNotes: "Warm saline gargles twice daily.",
+      medicines: [
         {
-          medicine: "Paracetamol 500mg",
-          dosage: "1 Tablet",
-          frequency: "SOS / Every 6 hrs",
-          duration: "3 days",
-          instructions: "Take after meals if fever > 100°F",
+          name: "Amoxicillin 500mg",
+          dosage: "1 Capsule TID",
+          durationDays: 5,
+          unitPrice: 120,
+          quantity: 1,
         },
         {
-          medicine: "Vitamin C 500mg",
-          dosage: "1 Tablet",
-          frequency: "Once daily",
-          duration: "7 days",
-          instructions: "After breakfast",
+          name: "Cetirizine 10mg",
+          dosage: "1 Tablet HS",
+          durationDays: 5,
+          unitPrice: 40,
+          quantity: 1,
         },
       ],
-      followUpDate: tomorrowSlot.replace(/_/g, "-"),
     });
 
-    await Bill.create({
-      appointmentId: completedAppt._id,
+    // Stage 2: Checked-In visit awaiting Doctor consultation
+    await appointmentModel.create({
       patientId: patientUser._id,
-      patientName: patientUser.name,
+      userId: String(patientUser._id),
+      docId: String(primaryDocProfile._id),
+      slotDate: todaySlot,
+      slotTime: "11:00 AM",
+      userData: userClean,
+      docData: docClean,
       patientUhid: patientUser.uhid,
-      doctorName: doctorUser.name,
-      items: [
-        { description: "OPD Consultation Fee", amount: primaryDocProfile.fee },
-      ],
-      totalAmount: primaryDocProfile.fee,
-      status: "Paid",
-      paymentMethod: "UPI",
-      paidAt: new Date(),
-      createdBy: seededUsers.Receptionist?._id || seededUsers.Admin?._id,
+      amount: docFee,
+      date: today.getTime(),
+      status: "Checked-In",
+      checkedIn: true,
+      checkedInAt: new Date(),
+      payment: false,
+      isCompleted: false,
     });
 
-    await Bill.create({
-      appointmentId: todayAppt._id,
+    // Stage 1: Scheduled visit (no bill yet)
+    await appointmentModel.create({
       patientId: patientUser._id,
-      patientName: patientUser.name,
+      userId: String(patientUser._id),
+      docId: String(primaryDocProfile._id),
+      slotDate: tomorrowSlot,
+      slotTime: "04:00 PM",
+      userData: userClean,
+      docData: docClean,
       patientUhid: patientUser.uhid,
-      doctorName: doctorUser.name,
-      items: [
-        { description: "OPD Follow-Up Consultation", amount: primaryDocProfile.fee },
-      ],
-      totalAmount: primaryDocProfile.fee,
-      status: "Pending",
-      paymentMethod: "Cash",
-      createdBy: seededUsers.Receptionist?._id || seededUsers.Admin?._id,
+      amount: docFee,
+      date: tomorrow.getTime(),
+      status: "Scheduled",
+      checkedIn: false,
+      payment: false,
+      isCompleted: false,
+    });
+
+    await doctorModel.findByIdAndUpdate(primaryDocProfile._id, {
+      slots_booked: {
+        [todaySlot]: ["10:00 AM", "11:00 AM"],
+        [tomorrowSlot]: ["04:00 PM"],
+      },
     });
   }
 

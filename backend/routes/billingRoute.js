@@ -4,6 +4,8 @@ import {
   listMyBills,
   getBillById,
   createBill,
+  previewBillForAppointment,
+  generateBillForAppointment,
   payBill,
 } from "../controllers/billingController.js";
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
@@ -14,6 +16,18 @@ billingRouter.use(authenticate);
 
 // Patient read-only own bills endpoint
 billingRouter.get("/my", authorizeRoles("Patient"), listMyBills);
+
+// Auto-calculated itemized bill preview & generation (Receptionist, Admin only)
+billingRouter.get(
+  "/preview/:appointmentId",
+  authorizeRoles("Receptionist", "Admin"),
+  previewBillForAppointment
+);
+billingRouter.post(
+  "/generate/:appointmentId",
+  authorizeRoles("Receptionist", "Admin"),
+  generateBillForAppointment
+);
 
 // Doctor explicitly blocked (403 Forbidden) from all billing routes
 billingRouter.get(

@@ -1,5 +1,13 @@
 import React, { useContext, useEffect, useState } from "react";
-import { CalendarCheck, CheckCircle2, Search, UserCheck, XCircle } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import {
+  CalendarCheck,
+  Receipt,
+  Search,
+  Stethoscope,
+  UserCheck,
+  XCircle,
+} from "lucide-react";
 import api from "../../api/axiosClient.js";
 import { AppContext } from "../../context/AppContext.jsx";
 import { toast } from "react-toastify";
@@ -16,8 +24,20 @@ const TIME_SLOTS = [
   "04:30 PM",
 ];
 
+const STATUS_BADGE = {
+  Scheduled: "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300",
+  "Checked-In":
+    "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
+  Completed:
+    "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300",
+  Billed:
+    "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+  Cancelled: "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
+};
+
 const AppointmentsWorkspace = () => {
   const { userData, doctors, currencySymbol } = useContext(AppContext);
+  const navigate = useNavigate();
   const role = userData?.role;
   const canBookForPatient = role === "Receptionist" || role === "Admin";
 
@@ -33,6 +53,11 @@ const AppointmentsWorkspace = () => {
     new Date().toISOString().slice(0, 10)
   );
   const [slotTime, setSlotTime] = useState("10:00 AM");
+
+  // Auto-calculated Invoice Preview Modal
+  const [previewData, setPreviewData] = useState(null);
+  const [gstPercent, setGstPercent] = useState(5);
+  const [generating, setGenerating] = useState(false);
 
   const loadData = async () => {
     try {
@@ -80,15 +105,62 @@ const AppointmentsWorkspace = () => {
     }
   };
 
-  const handleAction = async (id, action) => {
+  const handleCheckIn = async (id) => {
     try {
-      const { data } = await api.put(`/api/appointments/${id}/${action}`);
+      const { data } = await api.patch(`/api/appointments/${id}/checkin`);
       if (data.success) {
         toast.success(data.message);
         loadData();
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Action failed");
+      toast.error(err.response?.data?.message || "Check-In failed");
+    }
+  };
+
+  const handleCancel = async (id) => {
+    try {
+      const { data } = await api.patch(`/api/appointments/${id}/cancel`);
+      if (data.success) {
+        toast.success(data.message);
+        loadData();
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Cancel failed");
+    }
+  };
+
+  const openBillPreview = async (apptId, customGstPct = gstPercent) => {
+    try {
+      const { data } = await api.get(`/api/billing/preview/${apptId}`, {
+        params: { gstRate: Number(customGstPct) / 100 },
+      });
+      if (data.success) {
+        setPreviewData(data.preview);
+      }
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || "Unable to preview itemized bill"
+      );
+    }
+  };
+
+  const confirmGenerateBill = async () => {
+    if (!previewData) return;
+    setGenerating(true);
+    try {
+      const { data } = await api.post(
+        `/api/billing/generate/${previewData.appointmentId}`,
+        { gstRate: Number(gstPercent) / 100 }
+      );
+      if (data.success) {
+        toast.success(data.message);
+        setPreviewData(null);
+        loadData();
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Bill generation failed");
+    } finally {
+      setGenerating(false);
     }
   };
 
@@ -97,7 +169,7 @@ const AppointmentsWorkspace = () => {
       <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-            {role} Appointments & Q03.4 Search Filters
+            {role} OPD Workflow · Scheduled → Checked-In → Completed → Billed
           </span>
           <h1 className="text-xl font-bold flex items-center gap-2 mt-0.5">
             <CalendarCheck className="w-5 h-5 text-primary" />
@@ -128,12 +200,13 @@ const AppointmentsWorkspace = () => {
             <option value="Scheduled">Scheduled</option>
             <option value="Checked-In">Checked-In</option>
             <option value="Completed">Completed</option>
+            <option value="Billed">Billed</option>
             <option value="Cancelled">Cancelled</option>
           </select>
         </div>
       </div>
 
-      {/* Staff Booking Form with Poka-Yoke Double-Booking Guard */}
+      {/* Staff Booking Form */}
       {canBookForPatient && (
         <form
           onSubmit={handleStaffBook}
@@ -166,7 +239,8 @@ const AppointmentsWorkspace = () => {
               <option value="">Select Doctor...</option>
               {doctors.map((d) => (
                 <option key={d._id} value={d._id}>
-                  {d.name} ({d.speciality})
+                  {d.name} ({currencySymbol}
+                  {d.fees ?? d.fee})
                 </option>
               ))}
             </select>
@@ -212,7 +286,7 @@ const AppointmentsWorkspace = () => {
               <th className="py-3 px-4">Patient</th>
               <th className="py-3 px-4">Doctor</th>
               <th className="py-3 px-4">Date & Slot</th>
-              <th className="py-3 px-4">Fee</th>
+              <th className="py-3 px-4">Amount</th>
               <th className="py-3 px-4">Status</th>
               <th className="py-3 px-4">Actions</th>
             </tr>
@@ -225,93 +299,214 @@ const AppointmentsWorkspace = () => {
                 </td>
               </tr>
             ) : (
-              appointments.map((a) => (
-                <tr key={a._id}>
-                  <td className="py-3 px-4">
-                    <p className="font-medium">{a.userData?.name}</p>
-                    {a.patientUhid && (
-                      <p className="text-xs font-mono text-slate-400">
-                        {a.patientUhid}
+              appointments.map((a) => {
+                const st = a.status || "Scheduled";
+                return (
+                  <tr key={a._id}>
+                    <td className="py-3 px-4">
+                      <p className="font-medium">{a.userData?.name}</p>
+                      {a.patientUhid && (
+                        <p className="text-xs font-mono text-slate-400">
+                          {a.patientUhid}
+                        </p>
+                      )}
+                    </td>
+                    <td className="py-3 px-4">
+                      <p className="font-medium">{a.docData?.name}</p>
+                      <p className="text-xs text-slate-400">
+                        {a.docData?.speciality}
                       </p>
-                    )}
-                  </td>
-                  <td className="py-3 px-4">
-                    <p className="font-medium">{a.docData?.name}</p>
-                    <p className="text-xs text-slate-400">
-                      {a.docData?.speciality}
-                    </p>
-                  </td>
-                  <td className="py-3 px-4">
-                    {a.slotDate?.replace(/_/g, "/")} · {a.slotTime}
-                  </td>
-                  <td className="py-3 px-4 font-semibold">
-                    {currencySymbol}
-                    {a.amount}
-                  </td>
-                  <td className="py-3 px-4">
-                    <span
-                      className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
-                        a.cancelled
-                          ? "bg-rose-100 text-rose-700"
-                          : a.isCompleted
-                          ? "bg-emerald-100 text-emerald-700"
-                          : a.checkedIn
-                          ? "bg-amber-100 text-amber-700"
-                          : "bg-sky-100 text-sky-700"
-                      }`}
-                    >
-                      {a.cancelled
-                        ? "Cancelled"
-                        : a.isCompleted
-                        ? "Completed"
-                        : a.checkedIn
-                        ? "Checked-In"
-                        : "Scheduled"}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4">
-                    <div className="flex flex-wrap gap-1.5">
-                      {(role === "Receptionist" || role === "Admin") &&
-                        !a.checkedIn &&
-                        !a.cancelled &&
-                        !a.isCompleted && (
+                    </td>
+                    <td className="py-3 px-4">
+                      {a.slotDate?.replace(/_/g, "/")} · {a.slotTime}
+                    </td>
+                    <td className="py-3 px-4 font-semibold">
+                      {currencySymbol}
+                      {a.amount}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                          STATUS_BADGE[st] || STATUS_BADGE.Scheduled
+                        }`}
+                      >
+                        {st}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="flex flex-wrap gap-1.5">
+                        {canBookForPatient && st === "Scheduled" && (
                           <button
                             type="button"
-                            onClick={() => handleAction(a._id, "check-in")}
+                            onClick={() => handleCheckIn(a._id)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500 text-white text-xs font-medium hover:opacity-90"
                           >
                             <UserCheck className="w-3.5 h-3.5" />
-                            Check-In
+                            Check-In Patient
                           </button>
                         )}
-                      {role === "Doctor" && !a.cancelled && !a.isCompleted && (
-                        <button
-                          type="button"
-                          onClick={() => handleAction(a._id, "complete")}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white text-xs font-medium hover:opacity-90"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Complete
-                        </button>
-                      )}
-                      {!a.cancelled && !a.isCompleted && (
-                        <button
-                          type="button"
-                          onClick={() => handleAction(a._id, "cancel")}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white text-xs font-medium hover:opacity-90"
-                        >
-                          <XCircle className="w-3.5 h-3.5" />
-                          Cancel
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))
+                        {canBookForPatient && st === "Completed" && (
+                          <button
+                            type="button"
+                            onClick={() => openBillPreview(a._id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-primary text-white text-xs font-medium hover:opacity-90"
+                          >
+                            <Receipt className="w-3.5 h-3.5" />
+                            Generate Itemized Bill
+                          </button>
+                        )}
+                        {role === "Doctor" && st === "Checked-In" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate(
+                                `/doctor/consultations?appointmentId=${a._id}`
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-primary text-white text-xs font-medium hover:opacity-90"
+                          >
+                            <Stethoscope className="w-3.5 h-3.5" />
+                            Consult & Prescribe
+                          </button>
+                        )}
+                        {["Scheduled", "Checked-In"].includes(st) && (
+                          <button
+                            type="button"
+                            onClick={() => handleCancel(a._id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white text-xs font-medium hover:opacity-90"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
       </div>
+
+      {/* Auto-Calculated Itemized Invoice Preview Modal */}
+      {previewData && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3">
+              <div>
+                <h2 className="text-lg font-bold">
+                  Auto-Calculated Itemized Invoice Preview
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {previewData.patientName} ({previewData.patientUhid}) ·{" "}
+                  {previewData.doctorName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewData(null)}
+                className="text-sm text-slate-400 hover:text-slate-600"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-2 text-sm">
+              <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
+                <span>Doctor Consultation Fee (Locked to Doctor Profile)</span>
+                <span className="font-semibold">
+                  {currencySymbol}
+                  {previewData.consultationFee}
+                </span>
+              </div>
+
+              <div>
+                <p className="font-medium text-xs uppercase text-slate-500 mb-1">
+                  Prescribed Medicines
+                </p>
+                {previewData.medicines?.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    No medicines prescribed
+                  </p>
+                ) : (
+                  previewData.medicines.map((m, i) => (
+                    <div
+                      key={i}
+                      className="flex justify-between text-xs py-1 text-slate-600 dark:text-slate-300"
+                    >
+                      <span>
+                        {m.name} ({m.quantity} × {currencySymbol}
+                        {m.unitPrice})
+                      </span>
+                      <span>
+                        {currencySymbol}
+                        {m.lineTotal}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="flex justify-between py-1 border-t border-slate-200 dark:border-slate-700">
+                <span>Subtotal (Doctor Fee + Medicines)</span>
+                <span className="font-semibold">
+                  {currencySymbol}
+                  {previewData.subtotal}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between py-1">
+                <label className="text-xs flex items-center gap-2">
+                  <span>GST %</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="28"
+                    value={gstPercent}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setGstPercent(val);
+                      openBillPreview(previewData.appointmentId, val);
+                    }}
+                    className="w-16 px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                  />
+                </label>
+                <span className="font-semibold">
+                  {currencySymbol}
+                  {previewData.gstAmount}
+                </span>
+              </div>
+
+              <div className="flex justify-between py-2 border-t border-slate-300 dark:border-slate-600 text-base font-bold text-primary">
+                <span>Grand Total</span>
+                <span>
+                  {currencySymbol}
+                  {previewData.grandTotal}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPreviewData(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={generating}
+                onClick={confirmGenerateBill}
+                className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:opacity-90 disabled:opacity-60"
+              >
+                {generating ? "Generating..." : "Dispatch Bill to Patient"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

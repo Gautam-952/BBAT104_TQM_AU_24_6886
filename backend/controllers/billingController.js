@@ -1,10 +1,196 @@
 import Bill from "../models/Bill.js";
-import User from "../models/User.js";
+import Consultation from "../models/Consultation.js";
+import doctorModel from "../model/doctorModel.js";
 import appointmentModel from "../model/appointmentModel.js";
+
+const ALLOWED_PAYMENT_MODES = ["Cash", "UPI", "Card"];
+
+async function computeItemizedBreakdown(appointment, gstRateInput) {
+  const doctor = await doctorModel.findById(appointment.docId).lean();
+  const consultationFee = Number(
+    doctor?.fees ?? doctor?.fee ?? appointment.docData?.fees ?? appointment.docData?.fee ?? 0
+  );
+
+  const consultation = await Consultation.findOne({
+    appointmentId: appointment._id,
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  const medicines = (consultation?.medicines || []).map((m) => {
+    const unitPrice = Math.max(0, Number(m.unitPrice || 0));
+    const quantity = Math.max(1, Number(m.quantity || 1));
+    return {
+      name: m.name,
+      dosage: m.dosage || "",
+      durationDays: Number(m.durationDays || 1),
+      unitPrice,
+      quantity,
+      lineTotal: unitPrice * quantity,
+    };
+  });
+
+  const medicineTotal = medicines.reduce((sum, m) => sum + m.lineTotal, 0);
+  const subtotal = consultationFee + medicineTotal;
+
+  let gstRate = 0.05;
+  if (gstRateInput !== undefined && gstRateInput !== null && gstRateInput !== "") {
+    const parsed = Number(gstRateInput);
+    if (Number.isNaN(parsed) || parsed < 0 || parsed > 0.28) {
+      const err = new Error("GST rate must be between 0 and 0.28");
+      err.statusCode = 400;
+      throw err;
+    }
+    gstRate = parsed;
+  }
+
+  const gstAmount = Math.round(subtotal * gstRate);
+  const grandTotal = subtotal + gstAmount;
+
+  return {
+    doctor,
+    consultation,
+    consultationFee,
+    medicines,
+    medicineTotal,
+    subtotal,
+    gstRate,
+    gstAmount,
+    grandTotal,
+  };
+}
+
+/**
+ * GET /api/billing/preview/:appointmentId (Receptionist, Admin)
+ * Computes live itemized bill preview without persisting.
+ */
+export const previewBillForAppointment = async (req, res) => {
+  try {
+    const { appointmentId } = req.params;
+    const { gstRate } = req.query;
+
+    const appointment = await appointmentModel.findById(appointmentId).lean();
+    if (!appointment) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Appointment not found" });
+    }
+
+    if (appointment.status !== "Completed") {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot preview bill: Appointment must be 'Completed' (current: '${appointment.status}')`,
+      });
+    }
+
+    const breakdown = await computeItemizedBreakdown(appointment, gstRate);
+    return res.status(200).json({
+      success: true,
+      preview: {
+        appointmentId: appointment._id,
+        patientId: appointment.patientId || appointment.userId,
+        patientName: appointment.userData?.name || "Patient",
+        patientUhid: appointment.patientUhid || appointment.userData?.uhid || "",
+        doctorName: breakdown.doctor?.name || appointment.docData?.name || "",
+        consultationId: breakdown.consultation?._id || null,
+        diagnosis: breakdown.consultation?.diagnosis || "",
+        consultationFee: breakdown.consultationFee,
+        medicines: breakdown.medicines,
+        medicineTotal: breakdown.medicineTotal,
+        subtotal: breakdown.subtotal,
+        gstRate: breakdown.gstRate,
+        gstAmount: breakdown.gstAmount,
+        grandTotal: breakdown.grandTotal,
+      },
+    });
+  } catch (error) {
+    return res
+      .status(error.statusCode || 500)
+      .json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * POST /api/billing/generate/:appointmentId (Receptionist, Admin)
+ * Auto-calculates Doctor.fees + Consultation.medicines + GST.
+ * Transitions Appointment status: Completed -> Billed.
+ */
+export const generateBillForAppointment = async (req, res) => {
+  try {
+    const appointmentId = req.params.appointmentId || req.body?.appointmentId;
+    if (!appointmentId) {
+      return res.status(400).json({
+        success: false,
+        message: "appointmentId is required to generate an itemized bill",
+      });
+    }
+
+    const appointment = await appointmentModel.findById(appointmentId);
+    if (!appointment) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Appointment not found" });
+    }
+
+    if (appointment.status !== "Completed") {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid state transition: Appointment must be 'Completed' before billing (current: '${appointment.status}')`,
+      });
+    }
+
+    const existingBill = await Bill.findOne({ appointmentId: appointment._id });
+    if (existingBill) {
+      return res.status(409).json({
+        success: false,
+        message: `Bill ${existingBill.billNumber} already generated for this appointment`,
+      });
+    }
+
+    const breakdown = await computeItemizedBreakdown(
+      appointment,
+      req.body?.gstRate
+    );
+
+    const bill = await Bill.create({
+      appointmentId: appointment._id,
+      consultationId: breakdown.consultation?._id || null,
+      patientId: appointment.patientId || appointment.userId,
+      patientName: appointment.userData?.name || "Patient",
+      patientUhid: appointment.patientUhid || appointment.userData?.uhid || "",
+      doctorId: String(appointment.docId),
+      doctorName: breakdown.doctor?.name || appointment.docData?.name || "",
+      consultationFee: breakdown.consultationFee,
+      medicines: breakdown.medicines,
+      medicineTotal: breakdown.medicineTotal,
+      subtotal: breakdown.subtotal,
+      gstRate: breakdown.gstRate,
+      gstAmount: breakdown.gstAmount,
+      grandTotal: breakdown.grandTotal,
+      totalAmount: breakdown.grandTotal,
+      status: "Pending",
+      createdBy: req.user._id,
+    });
+
+    appointment.status = "Billed";
+    appointment.amount = breakdown.grandTotal;
+    await appointment.save();
+
+    return res.status(201).json({
+      success: true,
+      message: `Itemized invoice ${bill.billNumber} generated (Total: ₹${bill.grandTotal})`,
+      bill,
+      appointment,
+    });
+  } catch (error) {
+    return res
+      .status(error.statusCode || 500)
+      .json({ success: false, message: error.message });
+  }
+};
 
 /**
  * GET /api/billing/my (Patient only)
- * Strictly returns bills belonging to req.user.id.
  */
 export const listMyBills = async (req, res) => {
   try {
@@ -28,10 +214,10 @@ export const listMyBills = async (req, res) => {
       totalCount: bills.length,
       paidAmount: bills
         .filter((b) => b.status === "Paid")
-        .reduce((sum, b) => sum + (b.totalAmount || 0), 0),
+        .reduce((sum, b) => sum + (b.grandTotal ?? b.totalAmount ?? 0), 0),
       pendingAmount: bills
         .filter((b) => b.status === "Pending")
-        .reduce((sum, b) => sum + (b.totalAmount || 0), 0),
+        .reduce((sum, b) => sum + (b.grandTotal ?? b.totalAmount ?? 0), 0),
     };
 
     return res.status(200).json({ success: true, bills, summary });
@@ -42,8 +228,6 @@ export const listMyBills = async (req, res) => {
 
 /**
  * GET /api/billing
- * Admin: billing overview; Receptionist: billing operations; Patient: own bills only.
- * Doctor: explicitly blocked (403) at route level.
  */
 export const listBills = async (req, res) => {
   try {
@@ -75,10 +259,10 @@ export const listBills = async (req, res) => {
       totalCount: bills.length,
       paidAmount: bills
         .filter((b) => b.status === "Paid")
-        .reduce((sum, b) => sum + (b.totalAmount || 0), 0),
+        .reduce((sum, b) => sum + (b.grandTotal ?? b.totalAmount ?? 0), 0),
       pendingAmount: bills
         .filter((b) => b.status === "Pending")
-        .reduce((sum, b) => sum + (b.totalAmount || 0), 0),
+        .reduce((sum, b) => sum + (b.grandTotal ?? b.totalAmount ?? 0), 0),
     };
 
     return res.status(200).json({ success: true, bills, summary });
@@ -115,51 +299,9 @@ export const getBillById = async (req, res) => {
 
 /**
  * POST /api/billing (Receptionist, Admin)
+ * Delegates to automated appointment-based calculation (no manual fee override).
  */
-export const createBill = async (req, res) => {
-  try {
-    const { patientId, appointmentId, items, totalAmount, doctorName, paymentMethod } =
-      req.body || {};
-
-    if (!patientId || totalAmount === undefined) {
-      return res.status(400).json({
-        success: false,
-        message: "Patient ID and total amount are required",
-      });
-    }
-
-    const patient = await User.findById(patientId).select("-password");
-    if (!patient) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Patient not found" });
-    }
-
-    const bill = await Bill.create({
-      appointmentId: appointmentId || null,
-      patientId: patient._id,
-      patientName: patient.name,
-      patientUhid: patient.uhid || "",
-      doctorName: doctorName || "",
-      items:
-        Array.isArray(items) && items.length > 0
-          ? items
-          : [{ description: "Hospital Services", amount: Number(totalAmount) }],
-      totalAmount: Number(totalAmount),
-      status: "Pending",
-      paymentMethod: paymentMethod || "Cash",
-      createdBy: req.user._id,
-    });
-
-    return res.status(201).json({
-      success: true,
-      message: `Invoice ${bill.billNumber} generated`,
-      bill,
-    });
-  } catch (error) {
-    return res.status(500).json({ success: false, message: error.message });
-  }
-};
+export const createBill = (req, res) => generateBillForAppointment(req, res);
 
 /**
  * PUT/PATCH /api/billing/:id/pay (Receptionist, Admin only)
@@ -170,6 +312,14 @@ export const payBill = async (req, res) => {
       return res.status(403).json({
         success: false,
         message: "Forbidden: Only Receptionist or Admin can process payments",
+      });
+    }
+
+    const mode = req.body?.paymentMode || req.body?.paymentMethod || "UPI";
+    if (!ALLOWED_PAYMENT_MODES.includes(mode)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid paymentMode. Allowed: Cash, UPI, Card",
       });
     }
 
@@ -185,9 +335,15 @@ export const payBill = async (req, res) => {
         message: "Cannot pay a cancelled bill",
       });
     }
+    if (bill.status === "Paid") {
+      return res.status(400).json({
+        success: false,
+        message: "Bill is already marked as Paid",
+      });
+    }
 
     bill.status = "Paid";
-    bill.paymentMethod = req.body?.paymentMethod || bill.paymentMethod || "UPI";
+    bill.paymentMode = mode;
     bill.paidAt = new Date();
     await bill.save();
 
@@ -199,7 +355,7 @@ export const payBill = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: `Payment recorded for ${bill.billNumber}`,
+      message: `Payment recorded for ${bill.billNumber} via ${mode}`,
       bill,
     });
   } catch (error) {

@@ -1,6 +1,7 @@
 import appointmentModel from "../model/appointmentModel.js";
 import doctorModel from "../model/doctorModel.js";
 import User from "../models/User.js";
+import Consultation from "../models/Consultation.js";
 import Bill from "../models/Bill.js";
 
 function parseSlotDate(slotDate) {
@@ -28,8 +29,59 @@ function isPastSlotDate(slotDate) {
 }
 
 /**
+ * GET /api/appointments/booked-slots?doctorId=...&date=...
+ * Privacy-safe: returns ONLY occupied time slots (zero patient PII).
+ */
+export const getBookedSlots = async (req, res) => {
+  try {
+    const { doctorId, docId, date } = req.query;
+    const targetDocId = doctorId || docId;
+    if (!targetDocId) {
+      return res.status(400).json({
+        success: false,
+        message: "doctorId query parameter is required",
+      });
+    }
+
+    const filter = {
+      docId: String(targetDocId),
+      status: { $ne: "Cancelled" },
+      cancelled: false,
+    };
+    if (date) {
+      filter.slotDate = String(date);
+    }
+
+    const activeAppts = await appointmentModel
+      .find(filter)
+      .select("slotDate slotTime -_id")
+      .lean();
+
+    const bookedByDate = {};
+    for (const a of activeAppts) {
+      if (!bookedByDate[a.slotDate]) bookedByDate[a.slotDate] = [];
+      if (!bookedByDate[a.slotDate].includes(a.slotTime)) {
+        bookedByDate[a.slotDate].push(a.slotTime);
+      }
+    }
+
+    const bookedSlots = date ? bookedByDate[String(date)] || [] : [];
+
+    return res.status(200).json({
+      success: true,
+      doctorId: String(targetDocId),
+      date: date || null,
+      bookedSlots,
+      bookedByDate,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
  * GET /api/appointments/my (Patient only)
- * Returns ONLY appointments belonging to req.user.id.
+ * Enriches own appointments with linked Consultation & Bill for visit timeline.
  */
 export const listMyAppointments = async (req, res) => {
   try {
@@ -39,11 +91,12 @@ export const listMyAppointments = async (req, res) => {
     };
 
     if (status && status !== "All") {
-      if (status === "Cancelled") filter.cancelled = true;
-      else if (status === "Completed") filter.isCompleted = true;
-      else if (status === "Upcoming") {
-        filter.cancelled = false;
-        filter.isCompleted = false;
+      if (status === "Upcoming") {
+        filter.status = { $in: ["Scheduled", "Checked-In"] };
+      } else if (status === "Completed") {
+        filter.status = { $in: ["Completed", "Billed"] };
+      } else {
+        filter.status = status;
       }
     }
 
@@ -62,7 +115,30 @@ export const listMyAppointments = async (req, res) => {
       );
     }
 
-    return res.status(200).json({ success: true, appointments });
+    const apptIds = appointments.map((a) => a._id);
+    const [consultations, bills] = await Promise.all([
+      Consultation.find({
+        patientId: req.user._id,
+        appointmentId: { $in: apptIds },
+      }).lean(),
+      Bill.find({
+        patientId: req.user._id,
+        appointmentId: { $in: apptIds },
+      }).lean(),
+    ]);
+
+    const consultMap = new Map(
+      consultations.map((c) => [String(c.appointmentId), c])
+    );
+    const billMap = new Map(bills.map((b) => [String(b.appointmentId), b]));
+
+    const enriched = appointments.map((a) => ({
+      ...a,
+      consultation: consultMap.get(String(a._id)) || null,
+      bill: billMap.get(String(a._id)) || null,
+    }));
+
+    return res.status(200).json({ success: true, appointments: enriched });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
@@ -78,10 +154,7 @@ export const listAppointments = async (req, res) => {
     const filter = {};
 
     if (req.user.role === "Patient") {
-      filter.$or = [
-        { patientId: req.user._id },
-        { userId: req.user.id },
-      ];
+      filter.$or = [{ patientId: req.user._id }, { userId: req.user.id }];
     } else if (req.user.role === "Doctor") {
       filter.docId = String(req.user.doctorId || "");
     } else if (docId) {
@@ -93,17 +166,7 @@ export const listAppointments = async (req, res) => {
     }
 
     if (status && status !== "All") {
-      if (status === "Cancelled") filter.cancelled = true;
-      else if (status === "Completed") filter.isCompleted = true;
-      else if (status === "Checked-In") {
-        filter.checkedIn = true;
-        filter.cancelled = false;
-        filter.isCompleted = false;
-      } else if (status === "Scheduled") {
-        filter.cancelled = false;
-        filter.isCompleted = false;
-        filter.checkedIn = { $ne: true };
-      }
+      filter.status = status;
     }
 
     let appointments = await appointmentModel
@@ -115,7 +178,11 @@ export const listAppointments = async (req, res) => {
       const q = search.trim().toLowerCase();
       appointments = appointments.filter((item) => {
         const pName = (item.userData?.name || "").toLowerCase();
-        const pUhid = (item.patientUhid || item.userData?.uhid || "").toLowerCase();
+        const pUhid = (
+          item.patientUhid ||
+          item.userData?.uhid ||
+          ""
+        ).toLowerCase();
         const dName = (item.docData?.name || "").toLowerCase();
         const spec = (item.docData?.speciality || "").toLowerCase();
         return (
@@ -135,7 +202,6 @@ export const listAppointments = async (req, res) => {
 
 /**
  * GET /api/appointments/:id
- * Enforces Patient isolation (req.user.id === appointment.patientId).
  */
 export const getAppointmentById = async (req, res) => {
   try {
@@ -172,8 +238,8 @@ export const getAppointmentById = async (req, res) => {
 
 /**
  * POST /api/appointments
- * Poka-Yoke double-booking prevention: rejects if selected doctor already has
- * an active appointment on the same slotDate and slotTime.
+ * Creates appointment in 'Scheduled' state (NO premature bill created).
+ * Poka-Yoke: blocks past dates (400) and double-booking (409).
  */
 export const createAppointment = async (req, res) => {
   try {
@@ -227,11 +293,11 @@ export const createAppointment = async (req, res) => {
       });
     }
 
-    // Poka-Yoke double-booking check (active appointment OR slots_booked)
     const activeConflict = await appointmentModel.findOne({
       docId: String(docId),
       slotDate: String(slotDate),
       slotTime: String(slotTime),
+      status: { $ne: "Cancelled" },
       cancelled: false,
     });
 
@@ -247,8 +313,11 @@ export const createAppointment = async (req, res) => {
 
     slotsBooked[slotDate] = [...slotList, slotTime];
 
+    const doctorFee = Number(docData.fees ?? docData.fee ?? 0);
     const cleanDoc = docData.toObject();
     delete cleanDoc.slots_booked;
+    cleanDoc.fees = doctorFee;
+    cleanDoc.fee = doctorFee;
 
     const cleanPatient = patientUser.toObject();
     delete cleanPatient.password;
@@ -262,7 +331,7 @@ export const createAppointment = async (req, res) => {
       userData: cleanPatient,
       docData: cleanDoc,
       patientUhid: patientUser.uhid || "",
-      amount: docData.fee,
+      amount: doctorFee,
       date: Date.now(),
       status: "Scheduled",
       notes: notes || "",
@@ -270,23 +339,9 @@ export const createAppointment = async (req, res) => {
 
     await doctorModel.findByIdAndUpdate(docId, { slots_booked: slotsBooked });
 
-    // Generate pending bill automatically for the booked appointment
-    await Bill.create({
-      appointmentId: newAppointment._id,
-      patientId: patientUser._id,
-      patientName: patientUser.name,
-      patientUhid: patientUser.uhid || "",
-      doctorName: docData.name,
-      items: [{ description: `Consultation - ${docData.name}`, amount: docData.fee }],
-      totalAmount: docData.fee,
-      status: "Pending",
-      paymentMethod: "Cash",
-      createdBy: req.user._id,
-    });
-
     return res.status(201).json({
       success: true,
-      message: "Appointment booked successfully",
+      message: "Appointment booked (Status: Scheduled)",
       appointment: newAppointment,
     });
   } catch (error) {
@@ -295,7 +350,8 @@ export const createAppointment = async (req, res) => {
 };
 
 /**
- * PUT /api/appointments/:id/check-in (Receptionist, Admin)
+ * PATCH /api/appointments/:id/checkin (Receptionist, Admin)
+ * Strict transition: Scheduled -> Checked-In only.
  */
 export const checkInAppointment = async (req, res) => {
   try {
@@ -305,21 +361,21 @@ export const checkInAppointment = async (req, res) => {
         .status(404)
         .json({ success: false, message: "Appointment not found" });
     }
-    if (appt.cancelled) {
+    if (appt.status !== "Scheduled") {
       return res.status(400).json({
         success: false,
-        message: "Cannot check in a cancelled appointment",
+        message: `Invalid state transition: Cannot check in an appointment in '${appt.status}' status`,
       });
     }
 
+    appt.status = "Checked-In";
     appt.checkedIn = true;
     appt.checkedInAt = new Date();
-    if (!appt.isCompleted) appt.status = "Checked-In";
     await appt.save();
 
     return res.status(200).json({
       success: true,
-      message: "Patient checked in successfully",
+      message: "Patient checked in (Status: Checked-In)",
       appointment: appt,
     });
   } catch (error) {
@@ -328,7 +384,7 @@ export const checkInAppointment = async (req, res) => {
 };
 
 /**
- * PUT /api/appointments/:id/complete (Doctor only, own appointments)
+ * PUT /api/appointments/:id/complete (Doctor only, own Checked-In appointments)
  */
 export const completeAppointment = async (req, res) => {
   try {
@@ -344,13 +400,20 @@ export const completeAppointment = async (req, res) => {
         message: "Forbidden: You can only complete your own appointments",
       });
     }
+    if (appt.status !== "Checked-In") {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid state transition: Appointment must be 'Checked-In' before completion (current: '${appt.status}')`,
+      });
+    }
+
     appt.isCompleted = true;
     appt.status = "Completed";
     await appt.save();
 
     return res.status(200).json({
       success: true,
-      message: "Appointment marked as completed",
+      message: "Appointment marked as Completed",
       appointment: appt,
     });
   } catch (error) {
@@ -359,7 +422,8 @@ export const completeAppointment = async (req, res) => {
 };
 
 /**
- * PUT /api/appointments/:id/cancel
+ * PUT/PATCH /api/appointments/:id/cancel
+ * Allowed only from Scheduled or Checked-In.
  */
 export const cancelAppointment = async (req, res) => {
   try {
@@ -386,16 +450,21 @@ export const cancelAppointment = async (req, res) => {
         message: "Forbidden: Cannot cancel another doctor's appointment",
       });
     }
-    if (appt.cancelled) {
+
+    if (req.user.role === "Patient") {
+      if (appt.status !== "Scheduled") {
+        return res.status(400).json({
+          success: false,
+          message:
+            appt.status === "Cancelled"
+              ? "Appointment is already cancelled"
+              : "Cannot cancel an appointment after check-in or consultation",
+        });
+      }
+    } else if (!["Scheduled", "Checked-In"].includes(appt.status)) {
       return res.status(400).json({
         success: false,
-        message: "Appointment is already cancelled",
-      });
-    }
-    if (appt.isCompleted) {
-      return res.status(400).json({
-        success: false,
-        message: "Completed appointments cannot be cancelled",
+        message: `Cannot cancel an appointment in '${appt.status}' status`,
       });
     }
 
@@ -403,7 +472,6 @@ export const cancelAppointment = async (req, res) => {
     appt.status = "Cancelled";
     await appt.save();
 
-    // Release doctor slot
     const docData = await doctorModel.findById(appt.docId);
     if (docData && docData.slots_booked?.[appt.slotDate]) {
       const slotsBooked = { ...docData.slots_booked };
@@ -414,11 +482,6 @@ export const cancelAppointment = async (req, res) => {
         slots_booked: slotsBooked,
       });
     }
-
-    await Bill.updateMany(
-      { appointmentId: appt._id, status: "Pending" },
-      { status: "Cancelled" }
-    );
 
     return res.status(200).json({
       success: true,

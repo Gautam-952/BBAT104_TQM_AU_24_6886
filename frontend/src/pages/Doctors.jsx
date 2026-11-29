@@ -137,7 +137,7 @@ const Doctors = () => {
                 </p>
                 <p className="text-xs font-medium text-primary mt-1">
                   Fee: {currencySymbol}
-                  {item.fee}
+                  {item.fees ?? item.fee}
                 </p>
               </div>
             </div>

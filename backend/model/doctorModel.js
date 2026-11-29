@@ -20,13 +20,23 @@ const doctorSchema = new mongoose.Schema(
     experience: { type: String, required: true },
     about: { type: String, required: true },
     available: { type: Boolean, default: true },
-    fee: { type: Number, required: true },
+    fee: { type: Number, required: true, min: 0 },
+    fees: { type: Number, min: 0 },
     address: { type: Object, required: true },
     date: { type: Number, required: true },
     slots_booked: { type: Object, default: {} },
   },
   { minimize: false }
 );
+
+doctorSchema.pre("validate", function (next) {
+  if (this.fees == null && this.fee != null) {
+    this.fees = this.fee;
+  } else if (this.fee == null && this.fees != null) {
+    this.fee = this.fees;
+  }
+  next();
+});
 
 const doctorModel =
   mongoose.models.doctor || mongoose.model("doctor", doctorSchema);

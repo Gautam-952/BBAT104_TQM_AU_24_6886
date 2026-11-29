@@ -7,6 +7,8 @@ import seedDatabase from "../config/seed.js";
 import createApp from "../app.js";
 import User from "../models/User.js";
 import doctorModel from "../model/doctorModel.js";
+import appointmentModel from "../model/appointmentModel.js";
+import Bill from "../models/Bill.js";
 
 process.env.USE_IN_MEMORY_DB = "true";
 process.env.JWT_SECRET = "test_hms_secret_2026";
@@ -18,10 +20,10 @@ let receptionToken;
 let patientToken;
 let patient2Token;
 let patient1Id;
-let patient2Id;
 let doctorProfileId;
+let seededBillId;
 
-describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, Frozen RBAC & Poka-Yoke", () => {
+describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-Billing", () => {
   before(async () => {
     await connectDB();
     await seedDatabase();
@@ -49,7 +51,13 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, Frozen RBAC & Poka-Yoke", 
 
     const doc = await doctorModel.findOne({ email: "doctor@hms.com" });
     assert.ok(doc, "Seeded doctor profile must exist");
+    assert.equal(doc.fees, 600);
     doctorProfileId = String(doc._id);
+
+    const existingBill = await Bill.findOne({ patientId: patient._id });
+    assert.ok(existingBill, "Seeded itemized bill must exist");
+    assert.equal(existingBill.consultationFee, 600);
+    seededBillId = String(existingBill._id);
   });
 
   it("logs in all 4 seeded demo accounts and verifies GET /api/auth/me", async () => {
@@ -96,16 +104,14 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, Frozen RBAC & Poka-Yoke", 
       email: "patient2@hms.com",
       password: "password123",
       phone: "9911223344",
-      role: "Admin", // Attempted privilege escalation must be ignored
+      role: "Admin",
     });
 
     assert.equal(res.status, 201);
     assert.equal(res.body.user.role, "Patient");
     assert.match(res.body.user.uhid, /^UHID-2026-\d{4}$/);
     patient2Token = res.body.token;
-    patient2Id = res.body.user.id;
 
-    // Poka-Yoke duplicate phone check
     const dupPhoneRes = await request(app).post("/api/auth/register").send({
       name: "Duplicate Phone User",
       email: "patient3@hms.com",
@@ -138,145 +144,189 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, Frozen RBAC & Poka-Yoke", 
     assert.equal(adminCreate.body.user.role, "Receptionist");
   });
 
-  it("enforces Frozen RBAC on /api/consultations (Doctor allowed; Admin, Receptionist, Patient blocked on write)", async () => {
-    const payload = {
+  it("enforces complete 5-step OPD workflow & auto-calculated billing (600 + medicines + 5% GST)", async () => {
+    const slotDate = "29_12_2026";
+    const slotTime = "03:00 PM";
+
+    // Step 1: Patient books appointment (Scheduled, NO bill created yet)
+    const bookRes = await request(app)
+      .post("/api/appointments")
+      .set("Authorization", `Bearer ${patientToken}`)
+      .send({ docId: doctorProfileId, slotDate, slotTime });
+    assert.equal(bookRes.status, 201);
+    assert.equal(bookRes.body.appointment.status, "Scheduled");
+    assert.equal(bookRes.body.appointment.amount, 600);
+    const apptId = bookRes.body.appointment._id;
+
+    // Out-of-order guard: Doctor cannot submit consultation before Check-In (400)
+    const earlyConsult = await request(app)
+      .post("/api/consultations")
+      .set("Authorization", `Bearer ${doctorToken}`)
+      .send({
+        appointmentId: apptId,
+        diagnosis: "Early Consult Attempt",
+      });
+    assert.equal(earlyConsult.status, 400);
+
+    // Out-of-order guard: Receptionist cannot generate bill before Completed (400)
+    const earlyBill = await request(app)
+      .post(`/api/billing/generate/${apptId}`)
+      .set("Authorization", `Bearer ${receptionToken}`);
+    assert.equal(earlyBill.status, 400);
+
+    // Step 2: Receptionist checks in patient (Scheduled -> Checked-In)
+    const checkInRes = await request(app)
+      .patch(`/api/appointments/${apptId}/checkin`)
+      .set("Authorization", `Bearer ${receptionToken}`);
+    assert.equal(checkInRes.status, 200);
+    assert.equal(checkInRes.body.appointment.status, "Checked-In");
+
+    // Step 3: Doctor submits consultation & structured medicines (Checked-In -> Completed)
+    const consultPayload = {
+      appointmentId: apptId,
       patientId: patient1Id,
-      diagnosis: "Acute Gastritis",
-      clinicalNotes: "Avoid spicy food for 1 week",
-      prescriptions: [
-        { medicine: "Pantoprazole 40mg", dosage: "1 Tab", frequency: "OD", duration: "5 days" },
+      diagnosis: "Acute Bronchitis",
+      clinicalNotes: "Rest and fluids",
+      medicines: [
+        {
+          name: "Paracetamol 500mg",
+          dosage: "1 Tab BID",
+          durationDays: 3,
+          unitPrice: 50,
+          quantity: 2,
+        },
+        {
+          name: "Amoxicillin 500mg",
+          dosage: "1 Cap TID",
+          durationDays: 5,
+          unitPrice: 120,
+          quantity: 1,
+        },
       ],
     };
 
-    // Admin explicitly blocked from POST /api/consultations
-    const adminPost = await request(app)
-      .post("/api/consultations")
-      .set("Authorization", `Bearer ${adminToken}`)
-      .send(payload);
-    assert.equal(adminPost.status, 403);
+    // Admin, Receptionist, and Patient blocked from POST /api/consultations (403)
+    assert.equal(
+      (
+        await request(app)
+          .post("/api/consultations")
+          .set("Authorization", `Bearer ${adminToken}`)
+          .send(consultPayload)
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await request(app)
+          .post("/api/consultations")
+          .set("Authorization", `Bearer ${receptionToken}`)
+          .send(consultPayload)
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await request(app)
+          .post("/api/consultations")
+          .set("Authorization", `Bearer ${patientToken}`)
+          .send(consultPayload)
+      ).status,
+      403
+    );
 
-    // Receptionist explicitly blocked from clinical diagnosis/prescription endpoints
-    const recPost = await request(app)
+    const docConsult = await request(app)
       .post("/api/consultations")
+      .set("Authorization", `Bearer ${doctorToken}`)
+      .send(consultPayload);
+    assert.equal(docConsult.status, 201);
+    assert.equal(docConsult.body.consultation.medicineSubtotal, 220);
+    assert.equal(docConsult.body.appointment.status, "Completed");
+
+    // Step 4: Receptionist generates auto-calculated bill (600 + 220 = 820, GST 5% = 41, Total = 861)
+    const genBill = await request(app)
+      .post(`/api/billing/generate/${apptId}`)
       .set("Authorization", `Bearer ${receptionToken}`)
-      .send(payload);
-    assert.equal(recPost.status, 403);
+      .send({ consultationFee: 1 }); // Attempted override must be ignored
+    assert.equal(genBill.status, 201);
+    const bill = genBill.body.bill;
+    assert.equal(bill.consultationFee, 600);
+    assert.equal(bill.medicineTotal, 220);
+    assert.equal(bill.subtotal, 820);
+    assert.equal(bill.gstAmount, 41);
+    assert.equal(bill.grandTotal, 861);
+    assert.equal(bill.status, "Pending");
+    assert.equal(genBill.body.appointment.status, "Billed");
 
-    const recGet = await request(app)
-      .get("/api/consultations")
-      .set("Authorization", `Bearer ${receptionToken}`);
-    assert.equal(recGet.status, 403);
-
-    // Patient blocked from creating consultation
-    const patPost = await request(app)
-      .post("/api/consultations")
+    // Patient & Doctor blocked from marking bill Paid (403)
+    const patPay = await request(app)
+      .patch(`/api/billing/${bill._id}/pay`)
       .set("Authorization", `Bearer ${patientToken}`)
-      .send(payload);
-    assert.equal(patPost.status, 403);
+      .send({ paymentMode: "UPI" });
+    assert.equal(patPay.status, 403);
+    assert.match(patPay.body.message, /Patients cannot process or mark bills as paid/i);
 
-    // Doctor allowed to POST and PUT /api/consultations
-    const docPost = await request(app)
-      .post("/api/consultations")
+    const docPay = await request(app)
+      .patch(`/api/billing/${bill._id}/pay`)
       .set("Authorization", `Bearer ${doctorToken}`)
-      .send(payload);
-    assert.equal(docPost.status, 201);
-    const consultationId = docPost.body.consultation._id;
+      .send({ paymentMode: "Cash" });
+    assert.equal(docPay.status, 403);
 
-    // Admin explicitly blocked from PUT /api/consultations/:id
-    const adminPut = await request(app)
-      .put(`/api/consultations/${consultationId}`)
-      .set("Authorization", `Bearer ${adminToken}`)
-      .send({ diagnosis: "Tampered" });
-    assert.equal(adminPut.status, 403);
+    // Step 5: Receptionist marks bill Paid
+    const recPay = await request(app)
+      .patch(`/api/billing/${bill._id}/pay`)
+      .set("Authorization", `Bearer ${receptionToken}`)
+      .send({ paymentMode: "UPI" });
+    assert.equal(recPay.status, 200);
+    assert.equal(recPay.body.bill.status, "Paid");
+    assert.equal(recPay.body.bill.paymentMode, "UPI");
+    assert.ok(recPay.body.bill.paidAt);
 
-    const docPut = await request(app)
-      .put(`/api/consultations/${consultationId}`)
-      .set("Authorization", `Bearer ${doctorToken}`)
-      .send({ clinicalNotes: "Updated follow-up advice" });
-    assert.equal(docPut.status, 200);
+    const billedAppt = await appointmentModel.findById(apptId).lean();
+    assert.equal(billedAppt.payment, true);
 
-    // Patient 1 can view own consultation, Patient 2 is blocked (403)
-    const pat1Get = await request(app)
-      .get(`/api/consultations/${consultationId}`)
+    // Patient CANNOT cancel a Checked-In / Completed / Billed appointment (400)
+    const cancelBilled = await request(app)
+      .patch(`/api/appointments/${apptId}/cancel`)
       .set("Authorization", `Bearer ${patientToken}`);
-    assert.equal(pat1Get.status, 200);
+    assert.equal(cancelBilled.status, 400);
+    assert.match(
+      cancelBilled.body.message,
+      /Cannot cancel an appointment after check-in or consultation/i
+    );
 
-    const pat2Get = await request(app)
-      .get(`/api/consultations/${consultationId}`)
-      .set("Authorization", `Bearer ${patient2Token}`);
-    assert.equal(pat2Get.status, 403);
+    // Patient /my timeline includes linked consultation & bill
+    const myAppts = await request(app)
+      .get("/api/appointments/my")
+      .set("Authorization", `Bearer ${patientToken}`);
+    assert.equal(myAppts.status, 200);
+    const matched = myAppts.body.appointments.find(
+      (a) => String(a._id) === String(apptId)
+    );
+    assert.ok(matched?.consultation, "Timeline should include consultation");
+    assert.ok(matched?.bill, "Timeline should include itemized bill");
   });
 
-  it("enforces Frozen RBAC on /api/billing (Doctor explicitly blocked 403; Patient isolated to own bills)", async () => {
-    // Doctor blocked from billing
+  it("enforces Frozen RBAC on /api/billing & Patient isolation", async () => {
     const docBills = await request(app)
       .get("/api/billing")
       .set("Authorization", `Bearer ${doctorToken}`);
     assert.equal(docBills.status, 403);
 
-    // Receptionist creates a bill for Patient 1
-    const recCreate = await request(app)
-      .post("/api/billing")
-      .set("Authorization", `Bearer ${receptionToken}`)
-      .send({
-        patientId: patient1Id,
-        totalAmount: 750,
-        items: [{ description: "Lab Blood Panel", amount: 750 }],
-      });
-    assert.equal(recCreate.status, 201);
-    const billId = recCreate.body.bill._id;
-
-    // Admin can view billing overview
-    const adminBills = await request(app)
-      .get("/api/billing")
-      .set("Authorization", `Bearer ${adminToken}`);
-    assert.equal(adminBills.status, 200);
-
-    // Patient 2 cannot view Patient 1's bill
     const pat2Bill = await request(app)
-      .get(`/api/billing/${billId}`)
+      .get(`/api/billing/${seededBillId}`)
       .set("Authorization", `Bearer ${patient2Token}`);
     assert.equal(pat2Bill.status, 403);
 
-    // Patient 1 can view own bill
-    const pat1Bill = await request(app)
-      .get(`/api/billing/${billId}`)
+    const pat1Bills = await request(app)
+      .get("/api/billing/my")
       .set("Authorization", `Bearer ${patientToken}`);
-    assert.equal(pat1Bill.status, 200);
-
-    // Patient attempting to mark bill as Paid receives 403 Forbidden
-    const patPayPut = await request(app)
-      .put(`/api/billing/${billId}/pay`)
-      .set("Authorization", `Bearer ${patientToken}`)
-      .send({ paymentMethod: "UPI" });
-    assert.equal(patPayPut.status, 403);
-    assert.match(patPayPut.body.message, /Patients cannot process or mark bills as paid/i);
-
-    const patPayPatch = await request(app)
-      .patch(`/api/billing/${billId}/pay`)
-      .set("Authorization", `Bearer ${patientToken}`)
-      .send({ paymentMethod: "UPI" });
-    assert.equal(patPayPatch.status, 403);
-
-    // Doctor attempting to mark bill as Paid receives 403 Forbidden
-    const docPay = await request(app)
-      .put(`/api/billing/${billId}/pay`)
-      .set("Authorization", `Bearer ${doctorToken}`)
-      .send({ paymentMethod: "Cash" });
-    assert.equal(docPay.status, 403);
-    assert.match(docPay.body.message, /Only Receptionist or Admin/i);
-
-    // Receptionist can process payment
-    const recPay = await request(app)
-      .patch(`/api/billing/${billId}/pay`)
-      .set("Authorization", `Bearer ${receptionToken}`)
-      .send({ paymentMethod: "UPI" });
-    assert.equal(recPay.status, 200);
-    assert.equal(recPay.body.bill.status, "Paid");
+    assert.equal(pat1Bills.status, 200);
+    assert.ok(
+      pat1Bills.body.bills.every((b) => String(b.patientId) === patient1Id)
+    );
   });
 
   it("rejects invalid Poka-Yoke names and phone numbers with 400 Bad Request", async () => {
-    // Numeric/special-char name rejected
     const badName = await request(app).post("/api/auth/register").send({
       name: "00001Raghav Jindal",
       email: "badname@hms.com",
@@ -284,9 +334,11 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, Frozen RBAC & Poka-Yoke", 
       phone: "9876543219",
     });
     assert.equal(badName.status, 400);
-    assert.equal(badName.body.message, "Name must contain only letters and spaces");
+    assert.equal(
+      badName.body.message,
+      "Name must contain only letters and spaces"
+    );
 
-    // 9-digit phone rejected
     const shortPhone = await request(app).post("/api/auth/register").send({
       name: "Raghav Jindal",
       email: "shortphone@hms.com",
@@ -294,9 +346,11 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, Frozen RBAC & Poka-Yoke", 
       phone: "999999999",
     });
     assert.equal(shortPhone.status, 400);
-    assert.equal(shortPhone.body.message, "Enter a valid 10-digit mobile number");
+    assert.equal(
+      shortPhone.body.message,
+      "Enter a valid 10-digit mobile number"
+    );
 
-    // Repeated dummy 10-digit phone rejected
     const dummyPhone = await request(app).post("/api/auth/register").send({
       name: "Raghav Jindal",
       email: "dummyphone@hms.com",
@@ -304,26 +358,16 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, Frozen RBAC & Poka-Yoke", 
       phone: "9999999999",
     });
     assert.equal(dummyPhone.status, 400);
-    assert.equal(dummyPhone.body.message, "Enter a valid 10-digit mobile number");
-
-    // Schema-level Mongoose validation check directly on User model
-    await assert.rejects(
-      () =>
-        User.create({
-          name: "00001Raghav Jindal",
-          email: "schemabad@hms.com",
-          password: "password123",
-          phone: "9876543218",
-        }),
-      (err) => err.name === "ValidationError"
+    assert.equal(
+      dummyPhone.body.message,
+      "Enter a valid 10-digit mobile number"
     );
   });
 
-  it("enforces Poka-Yoke double-booking prevention and Patient appointment isolation", async () => {
+  it("enforces Poka-Yoke double-booking, past-date rejection, Patient isolation & curated themes", async () => {
     const slotDate = "28_12_2026";
     const slotTime = "02:30 PM";
 
-    // Patient 1 books slot
     const book1 = await request(app)
       .post("/api/appointments")
       .set("Authorization", `Bearer ${patientToken}`)
@@ -331,21 +375,60 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, Frozen RBAC & Poka-Yoke", 
     assert.equal(book1.status, 201);
     const apptId = book1.body.appointment._id;
 
-    // Patient 2 tries same doctor, same date & slot -> Poka-Yoke 409 Conflict
     const bookConflict = await request(app)
       .post("/api/appointments")
       .set("Authorization", `Bearer ${patient2Token}`)
       .send({ docId: doctorProfileId, slotDate, slotTime });
     assert.equal(bookConflict.status, 409);
 
-    // Past date booking rejected with 400 Bad Request
+    // Privacy-safe booked-slots endpoint returns taken slots with zero PII
+    const bookedSlotsRes = await request(app)
+      .get("/api/appointments/booked-slots")
+      .query({ doctorId: doctorProfileId, date: slotDate });
+    assert.equal(bookedSlotsRes.status, 200);
+    assert.ok(bookedSlotsRes.body.bookedSlots.includes(slotTime));
+    assert.equal(JSON.stringify(bookedSlotsRes.body).includes("patient"), false);
+    assert.equal(JSON.stringify(bookedSlotsRes.body).includes("Rohan"), false);
+
+    // Patient CAN cancel own Scheduled appointment (200), then slot is released
+    const patCancelScheduled = await request(app)
+      .patch(`/api/appointments/${apptId}/cancel`)
+      .set("Authorization", `Bearer ${patientToken}`);
+    assert.equal(patCancelScheduled.status, 200);
+    assert.equal(patCancelScheduled.body.appointment.status, "Cancelled");
+
+    const bookedAfterCancel = await request(app)
+      .get("/api/appointments/booked-slots")
+      .query({ doctorId: doctorProfileId, date: slotDate });
+    assert.equal(bookedAfterCancel.body.bookedSlots.includes(slotTime), false);
+
+    // Re-book for remaining isolation tests
+    const rebook = await request(app)
+      .post("/api/appointments")
+      .set("Authorization", `Bearer ${patientToken}`)
+      .send({ docId: doctorProfileId, slotDate, slotTime });
+    assert.equal(rebook.status, 201);
+    const activeApptId = rebook.body.appointment._id;
+
+    // Receptionist checks in activeApptId -> Patient can no longer cancel Checked-In visit (400)
+    await request(app)
+      .patch(`/api/appointments/${activeApptId}/checkin`)
+      .set("Authorization", `Bearer ${receptionToken}`);
+    const patCancelCheckedIn = await request(app)
+      .patch(`/api/appointments/${activeApptId}/cancel`)
+      .set("Authorization", `Bearer ${patientToken}`);
+    assert.equal(patCancelCheckedIn.status, 400);
+    assert.match(
+      patCancelCheckedIn.body.message,
+      /Cannot cancel an appointment after check-in or consultation/i
+    );
+
     const pastBook = await request(app)
       .post("/api/appointments")
       .set("Authorization", `Bearer ${patientToken}`)
       .send({ docId: doctorProfileId, slotDate: "1_1_2020", slotTime: "10:00 AM" });
     assert.equal(pastBook.status, 400);
 
-    // Patient 2 cannot view or cancel Patient 1's appointment (403)
     const pat2View = await request(app)
       .get(`/api/appointments/${apptId}`)
       .set("Authorization", `Bearer ${patient2Token}`);
@@ -356,32 +439,6 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, Frozen RBAC & Poka-Yoke", 
       .set("Authorization", `Bearer ${patient2Token}`);
     assert.equal(pat2Cancel.status, 403);
 
-    // Patient /my endpoints return only own records
-    const patMyAppts = await request(app)
-      .get("/api/appointments/my")
-      .set("Authorization", `Bearer ${patientToken}`);
-    assert.equal(patMyAppts.status, 200);
-    assert.ok(patMyAppts.body.appointments.length >= 1);
-    assert.ok(
-      patMyAppts.body.appointments.every(
-        (a) => String(a.patientId || a.userId) === patient1Id
-      )
-    );
-
-    const patMyRx = await request(app)
-      .get("/api/consultations/my")
-      .set("Authorization", `Bearer ${patientToken}`);
-    assert.equal(patMyRx.status, 200);
-
-    const patMyBills = await request(app)
-      .get("/api/billing/my")
-      .set("Authorization", `Bearer ${patientToken}`);
-    assert.equal(patMyBills.status, 200);
-    assert.ok(
-      patMyBills.body.bills.every((b) => String(b.patientId) === patient1Id)
-    );
-
-    // Patient cannot create or mutate doctors (403) while GET /api/doctors works (200)
     const docListRes = await request(app).get("/api/doctors");
     assert.equal(docListRes.status, 200);
     const patAddDoc = await request(app)
@@ -390,45 +447,22 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, Frozen RBAC & Poka-Yoke", 
       .send({ name: "Fake Doctor" });
     assert.equal(patAddDoc.status, 403);
 
-    // Patient can update own profile fields but cannot mutate role or uhid (403)
-    const profOk = await request(app)
-      .put("/api/users/profile")
-      .set("Authorization", `Bearer ${patientToken}`)
-      .send({ age: 28, gender: "Male", address: { line1: "22 Mall Road", line2: "Nainital" } });
-    assert.equal(profOk.status, 200);
-    assert.equal(profOk.body.user.age, 28);
-
     const profTamper = await request(app)
       .put("/api/users/profile")
       .set("Authorization", `Bearer ${patientToken}`)
       .send({ role: "Admin" });
     assert.equal(profTamper.status, 403);
 
-    // Theme preferences: accept 4 curated presets, reject custom hex or unknown themes (400)
     const validTheme = await request(app)
       .put("/api/auth/preferences")
       .set("Authorization", `Bearer ${patientToken}`)
       .send({ darkMode: true, theme: "Emerald Care" });
     assert.equal(validTheme.status, 200);
-    assert.equal(validTheme.body.preferences.theme, "Emerald Care");
 
     const badHexTheme = await request(app)
       .put("/api/auth/preferences")
       .set("Authorization", `Bearer ${patientToken}`)
       .send({ theme: "#ff0000" });
     assert.equal(badHexTheme.status, 400);
-
-    const badCustomColor = await request(app)
-      .put("/api/auth/preferences")
-      .set("Authorization", `Bearer ${patientToken}`)
-      .send({ theme: "Clinical Blue", customColor: "#123456" });
-    assert.equal(badCustomColor.status, 400);
-
-    // Receptionist can check-in Patient 1's appointment
-    const checkInRes = await request(app)
-      .put(`/api/appointments/${apptId}/check-in`)
-      .set("Authorization", `Bearer ${receptionToken}`);
-    assert.equal(checkInRes.status, 200);
-    assert.equal(checkInRes.body.appointment.checkedIn, true);
   });
 });

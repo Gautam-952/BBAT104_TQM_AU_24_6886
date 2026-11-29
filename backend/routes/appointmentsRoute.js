@@ -2,6 +2,7 @@ import express from "express";
 import {
   listAppointments,
   listMyAppointments,
+  getBookedSlots,
   getAppointmentById,
   createAppointment,
   checkInAppointment,
@@ -11,6 +12,9 @@ import {
 import { authenticate, authorizeRoles } from "../middleware/auth.js";
 
 const appointmentsRouter = express.Router();
+
+// Privacy-safe slot availability endpoint (public-to-authenticated, zero PII)
+appointmentsRouter.get("/booked-slots", getBookedSlots);
 
 appointmentsRouter.use(authenticate);
 
@@ -33,6 +37,11 @@ appointmentsRouter.post(
   "/",
   authorizeRoles("Admin", "Receptionist", "Patient"),
   createAppointment
+);
+appointmentsRouter.patch(
+  "/:id/checkin",
+  authorizeRoles("Admin", "Receptionist"),
+  checkInAppointment
 );
 appointmentsRouter.put(
   "/:id/check-in",

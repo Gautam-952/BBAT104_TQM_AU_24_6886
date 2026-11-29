@@ -110,6 +110,7 @@ const addDoctor = async (req, res) => {
       experience,
       about,
       fee: Number(fee),
+      fees: Number(fee),
       address: parsedAddress,
       date: Date.now(),
     });

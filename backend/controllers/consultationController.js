@@ -1,10 +1,31 @@
-import Consultation from "../models/Consultation.js";
+import Consultation, { MEDICINE_CATALOG } from "../models/Consultation.js";
 import User from "../models/User.js";
 import appointmentModel from "../model/appointmentModel.js";
 
+function normalizeMedicines(medicinesInput) {
+  if (!Array.isArray(medicinesInput)) return [];
+  return medicinesInput
+    .filter((m) => m && (m.name || m.medicine))
+    .map((m) => ({
+      name: String(m.name || m.medicine).trim(),
+      dosage: String(m.dosage || "").trim(),
+      durationDays: Math.max(1, Number(m.durationDays || 1)),
+      unitPrice: Math.max(0, Number(m.unitPrice ?? 0)),
+      quantity: Math.max(1, Number(m.quantity ?? 1)),
+    }));
+}
+
+/**
+ * GET /api/consultations/catalog
+ */
+export const getMedicineCatalog = (req, res) => {
+  return res.status(200).json({ success: true, catalog: MEDICINE_CATALOG });
+};
+
 /**
  * POST /api/consultations
- * Doctor only (Admin, Receptionist, Patient -> 403 Forbidden).
+ * Doctor only. Enforces appointment state machine: appointment MUST be 'Checked-In'.
+ * Transitions appointment status from Checked-In -> Completed.
  */
 export const createConsultation = async (req, res) => {
   try {
@@ -14,26 +35,62 @@ export const createConsultation = async (req, res) => {
       symptoms,
       diagnosis,
       clinicalNotes,
+      medicines,
       prescriptions,
       followUpDate,
     } = req.body || {};
 
-    if (!patientId || !diagnosis) {
+    if (!diagnosis || !String(diagnosis).trim()) {
       return res.status(400).json({
         success: false,
-        message: "Patient ID and diagnosis are required",
+        message: "Diagnosis is required",
       });
     }
 
-    const patient = await User.findById(patientId).select("-password");
+    if (!appointmentId) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "A Checked-In appointmentId is required to submit a consultation",
+      });
+    }
+
+    const appt = await appointmentModel.findById(appointmentId);
+    if (!appt) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Appointment not found" });
+    }
+
+    if (
+      req.user.doctorId &&
+      String(appt.docId) !== String(req.user.doctorId)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden: Appointment is not assigned to you",
+      });
+    }
+
+    if (appt.status !== "Checked-In") {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid state transition: Appointment must be 'Checked-In' before submitting consultation (current: '${appt.status}')`,
+      });
+    }
+
+    const targetPatientId = patientId || appt.patientId || appt.userId;
+    const patient = await User.findById(targetPatientId).select("-password");
     if (!patient) {
       return res
         .status(404)
         .json({ success: false, message: "Patient not found" });
     }
 
+    const structuredMeds = normalizeMedicines(medicines || prescriptions || []);
+
     const consultation = await Consultation.create({
-      appointmentId: appointmentId || null,
+      appointmentId: appt._id,
       patientId: patient._id,
       patientName: patient.name,
       patientUhid: patient.uhid || "",
@@ -43,21 +100,19 @@ export const createConsultation = async (req, res) => {
       symptoms: symptoms || "",
       diagnosis: String(diagnosis).trim(),
       clinicalNotes: clinicalNotes || "",
-      prescriptions: Array.isArray(prescriptions) ? prescriptions : [],
+      medicines: structuredMeds,
       followUpDate: followUpDate || "",
     });
 
-    if (appointmentId) {
-      await appointmentModel.findByIdAndUpdate(appointmentId, {
-        isCompleted: true,
-        status: "Completed",
-      });
-    }
+    appt.status = "Completed";
+    appt.isCompleted = true;
+    await appt.save();
 
     return res.status(201).json({
       success: true,
-      message: "Clinical consultation & prescription saved",
+      message: "Consultation saved & appointment marked Completed",
       consultation,
+      appointment: appt,
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
@@ -66,7 +121,7 @@ export const createConsultation = async (req, res) => {
 
 /**
  * PUT /api/consultations/:id
- * Doctor only.
+ * Doctor only; blocked once appointment is Billed.
  */
 export const updateConsultation = async (req, res) => {
   try {
@@ -84,13 +139,31 @@ export const updateConsultation = async (req, res) => {
       });
     }
 
-    const { symptoms, diagnosis, clinicalNotes, prescriptions, followUpDate } =
-      req.body || {};
+    if (consultation.appointmentId) {
+      const appt = await appointmentModel.findById(consultation.appointmentId);
+      if (appt?.status === "Billed") {
+        return res.status(400).json({
+          success: false,
+          message: "Cannot modify consultation after the bill has been generated",
+        });
+      }
+    }
+
+    const {
+      symptoms,
+      diagnosis,
+      clinicalNotes,
+      medicines,
+      prescriptions,
+      followUpDate,
+    } = req.body || {};
 
     if (symptoms !== undefined) consultation.symptoms = symptoms;
     if (diagnosis !== undefined) consultation.diagnosis = diagnosis;
     if (clinicalNotes !== undefined) consultation.clinicalNotes = clinicalNotes;
-    if (Array.isArray(prescriptions)) consultation.prescriptions = prescriptions;
+    if (Array.isArray(medicines) || Array.isArray(prescriptions)) {
+      consultation.medicines = normalizeMedicines(medicines || prescriptions);
+    }
     if (followUpDate !== undefined) consultation.followUpDate = followUpDate;
 
     await consultation.save();
@@ -107,7 +180,6 @@ export const updateConsultation = async (req, res) => {
 
 /**
  * GET /api/consultations/my (Patient only)
- * Read-only consultations & prescriptions for req.user.id.
  */
 export const listMyConsultations = async (req, res) => {
   try {
@@ -160,8 +232,6 @@ export const deleteConsultation = async (req, res) => {
 
 /**
  * GET /api/consultations
- * Doctor sees clinical records; Patient sees ONLY own prescriptions.
- * Admin & Receptionist are blocked (403 Forbidden) via route authorizeRoles.
  */
 export const listConsultations = async (req, res) => {
   try {

@@ -1,9 +1,13 @@
 import mongoose from "mongoose";
 
-const billItemSchema = new mongoose.Schema(
+const billedMedicineSchema = new mongoose.Schema(
   {
-    description: { type: String, required: true },
-    amount: { type: Number, required: true },
+    name: { type: String, required: true },
+    dosage: { type: String, default: "" },
+    durationDays: { type: Number, default: 1 },
+    unitPrice: { type: Number, required: true, min: 0 },
+    quantity: { type: Number, required: true, min: 1 },
+    lineTotal: { type: Number, required: true, min: 0 },
   },
   { _id: false }
 );
@@ -13,6 +17,13 @@ const billSchema = new mongoose.Schema({
   appointmentId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "appointment",
+    unique: true,
+    sparse: true,
+    default: null,
+  },
+  consultationId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Consultation",
     default: null,
   },
   patientId: {
@@ -22,18 +33,25 @@ const billSchema = new mongoose.Schema({
   },
   patientName: { type: String, required: true },
   patientUhid: { type: String, default: "" },
+  doctorId: { type: String, default: "" },
   doctorName: { type: String, default: "" },
-  items: { type: [billItemSchema], default: [] },
+  consultationFee: { type: Number, required: true, min: 0 },
+  medicines: { type: [billedMedicineSchema], default: [] },
+  medicineTotal: { type: Number, required: true, min: 0, default: 0 },
+  subtotal: { type: Number, required: true, min: 0 },
+  gstRate: { type: Number, required: true, default: 0.05, min: 0 },
+  gstAmount: { type: Number, required: true, min: 0 },
+  grandTotal: { type: Number, required: true, min: 0 },
   totalAmount: { type: Number, required: true, min: 0 },
   status: {
     type: String,
     enum: ["Pending", "Paid", "Cancelled"],
     default: "Pending",
   },
-  paymentMethod: {
+  paymentMode: {
     type: String,
-    enum: ["Cash", "Card", "UPI", "Razorpay", "Insurance"],
-    default: "Cash",
+    enum: ["Cash", "Card", "UPI", null],
+    default: null,
   },
   paidAt: { type: Date, default: null },
   createdBy: {
@@ -45,6 +63,13 @@ const billSchema = new mongoose.Schema({
 });
 
 billSchema.pre("validate", async function (next) {
+  if (this.grandTotal == null && this.totalAmount != null) {
+    this.grandTotal = this.totalAmount;
+  }
+  if (this.totalAmount == null && this.grandTotal != null) {
+    this.totalAmount = this.grandTotal;
+  }
+
   if (!this.billNumber) {
     const prefix = "BILL-2026-";
     const latest = await this.constructor

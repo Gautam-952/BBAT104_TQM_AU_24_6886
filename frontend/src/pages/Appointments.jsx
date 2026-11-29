@@ -10,9 +10,10 @@ import api from "../api/axiosClient.js";
 const Appointments = () => {
   const [docInfo, setDocInfo] = useState(null);
   const [isBooking, setIsBooking] = useState(false);
+  const [liveBookedByDate, setLiveBookedByDate] = useState({});
   const { docId } = useParams();
   const navigate = useNavigate();
-  const { doctors, currencySymbol, backendUrl, token, getDoctorsData } =
+  const { doctors, currencySymbol, token, getDoctorsData } =
     useContext(AppContext);
   const daysOfWeek = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const [docSlots, setDocSlots] = useState([]);
@@ -21,71 +22,73 @@ const Appointments = () => {
 
   const fetchDocInfo = () => {
     const doctorInfo = doctors.find((doc) => doc._id === docId);
-    setDocInfo(doctorInfo);
+    setDocInfo(doctorInfo || null);
+  };
+
+  const fetchLiveBookedSlots = async () => {
+    if (!docId) return;
+    try {
+      const { data } = await api.get("/api/appointments/booked-slots", {
+        params: { doctorId: docId },
+      });
+      if (data.success) {
+        setLiveBookedByDate(data.bookedByDate || {});
+      }
+    } catch {
+      // fallback to docInfo.slots_booked
+    }
   };
 
   const getAvailableSlots = () => {
     if (!docInfo) return;
-    setDocSlots([]);
-
-    let today = new Date();
+    const allDays = [];
+    const now = new Date();
+    const today = new Date();
     if (today.getHours() >= 20) {
-      const lastDayOfMonth = new Date(
-        today.getFullYear(),
-        today.getMonth() + 1,
-        0
-      ).getDate();
-      if (today.getDate() === lastDayOfMonth) {
-        today.setMonth(today.getMonth() + 1, 1);
-      } else {
-        today.setDate(today.getDate() + 1);
-      }
+      today.setDate(today.getDate() + 1);
       today.setHours(10, 0, 0, 0);
     }
-    for (let i = 0; i < 20; i++) {
-      let currentDate = new Date(today);
+
+    for (let i = 0; i < 14; i++) {
+      const currentDate = new Date(today);
       currentDate.setDate(today.getDate() + i);
-      let endTime = new Date(today);
-      endTime.setDate(today.getDate() + i);
-      endTime.setHours(21, 0, 0, 0);
+      currentDate.setHours(10, 0, 0, 0);
 
-      if (today.getDate() === currentDate.getDate()) {
-        currentDate.setHours(
-          currentDate.getHours() > 10 ? currentDate.getHours() + 1 : 10
-        );
-        currentDate.setMinutes(currentDate.getMinutes() > 30 ? 30 : 0);
-      } else {
-        currentDate.setHours(10, 0, 0, 0);
-      }
+      const endTime = new Date(currentDate);
+      endTime.setHours(20, 30, 0, 0);
 
-      let timeSlots = [];
-      while (currentDate < endTime) {
-        let formattedTime = currentDate.toLocaleTimeString([], {
+      const day = currentDate.getDate();
+      const month = currentDate.getMonth() + 1;
+      const year = currentDate.getFullYear();
+      const slotDate = `${day}_${month}_${year}`;
+
+      const bookedSet = new Set([
+        ...(docInfo.slots_booked?.[slotDate] || []),
+        ...(liveBookedByDate?.[slotDate] || []),
+      ]);
+
+      const timeSlots = [];
+      while (currentDate <= endTime) {
+        const formattedTime = currentDate.toLocaleTimeString([], {
           hour: "2-digit",
           minute: "2-digit",
           hour12: true,
         });
-        let day = currentDate.getDate();
-        let month = currentDate.getMonth() + 1;
-        let year = currentDate.getFullYear();
-
-        const slotDate = day + "_" + month + "_" + year;
-        const slotTime = formattedTime;
-        const isBooked = Boolean(
-          docInfo.slots_booked?.[slotDate] &&
-            docInfo.slots_booked[slotDate].includes(slotTime)
-        );
+        const isPast = currentDate <= now;
+        const isBooked = bookedSet.has(formattedTime);
 
         timeSlots.push({
           datetime: new Date(currentDate),
           time: formattedTime,
           isBooked,
+          isPast,
         });
 
         currentDate.setMinutes(currentDate.getMinutes() + 30);
       }
-      setDocSlots((prev) => [...prev, timeSlots]);
+      allDays.push(timeSlots);
     }
+    setDocSlots(allDays);
   };
 
   const bookAppointment = async () => {
@@ -94,15 +97,14 @@ const Appointments = () => {
         toast.warn("Login to book Appointment");
         return navigate("/login");
       }
+      if (!slotTime) {
+        toast.warn("Please select an available time slot");
+        return;
+      }
 
       setIsBooking(true);
       const date = docSlots[slotIndex][0].datetime;
-
-      let day = date.getDate();
-      let month = date.getMonth() + 1;
-      let year = date.getFullYear();
-
-      const slotDate = day + "_" + month + "_" + year;
+      const slotDate = `${date.getDate()}_${date.getMonth() + 1}_${date.getFullYear()}`;
 
       const { data } = await api.post("/api/appointments", {
         docId,
@@ -112,13 +114,12 @@ const Appointments = () => {
 
       if (data.success) {
         toast.success(data.message);
-        getDoctorsData();
+        await Promise.all([getDoctorsData(), fetchLiveBookedSlots()]);
         navigate("/my-appointments");
       } else {
         toast.error(data.message);
       }
     } catch (error) {
-      console.error(error);
       toast.error(error.response?.data?.message || error.message);
     } finally {
       setIsBooking(false);
@@ -130,68 +131,92 @@ const Appointments = () => {
   }, [doctors, docId]);
 
   useEffect(() => {
+    fetchLiveBookedSlots();
+  }, [docId]);
+
+  useEffect(() => {
     getAvailableSlots();
-  }, [docInfo]);
+  }, [docInfo, liveBookedByDate]);
 
   return (
     docInfo && (
-      <div>
+      <div className="pb-10">
         {/* Doctor Details */}
         <div className="flex flex-col sm:flex-row gap-4">
           <div>
             <img
-              className="bg-primary w-full sm:max-w-72 rounded-lg"
+              className="bg-primary/15 w-full sm:max-w-72 rounded-lg"
               src={docInfo.image}
               alt={docInfo.name}
             />
           </div>
 
-          <div className="flex-1 border border-gray-400 rounded-lg p-8 py-7 bg-white mx-2 sm:mx-0 mt-[-80px] sm:mt-0">
-            {/* DocInfo : Name, Degree, Experience */}
-            <p className="flex items-center gap-2 text-2xl font-medium text-gray-900">
+          <div className="flex-1 border border-slate-200 dark:border-slate-700 rounded-xl p-8 py-7 bg-white dark:bg-slate-900 mx-2 sm:mx-0 mt-[-80px] sm:mt-0">
+            <p className="flex items-center gap-2 text-2xl font-semibold text-slate-900 dark:text-white">
               {docInfo.name}
               <img className="w-5" src={assets.verified_icon} alt="" />
             </p>
-            <div className="flex items-center gap-2 text-lg mt-1 text-gray-600">
+            <div className="flex items-center gap-2 text-base mt-1 text-slate-600 dark:text-slate-300">
               <p>
                 {docInfo.degree} - {docInfo.speciality}
               </p>
-              <button className="py-0.5 px-2 border text-sm rounded-full">
+              <span className="py-0.5 px-2.5 border border-slate-300 dark:border-slate-700 text-xs rounded-full">
                 {docInfo.experience}
-              </button>
+              </span>
             </div>
 
-            {/* Docinfo About */}
             <div>
-              <p className="flex items-center gap-1 text-lg font-medium text-gray-900 mt-3">
+              <p className="flex items-center gap-1 text-base font-medium text-slate-900 dark:text-white mt-3">
                 About <img src={assets.info_icon} alt="" />
               </p>
-              <p className="text-md text-gray-500 max-w-[700px] mt-1">
+              <p className="text-sm text-slate-500 dark:text-slate-400 max-w-[700px] mt-1">
                 {docInfo.about}
               </p>
             </div>
 
-            {/* Appointment Fees */}
-            <p className="text-gray-500 font-medium mt-4">
-              Appointment Fee:{" "}
-              <span className="text-gray-600">
-                {currencySymbol} {docInfo.fee}
+            <p className="text-slate-600 dark:text-slate-300 font-medium mt-4">
+              Estimated Consultation Fee:{" "}
+              <span className="text-primary font-bold">
+                {currencySymbol}
+                {docInfo.fees ?? docInfo.fee}
               </span>
+            </p>
+            <p className="text-xs text-slate-400 mt-1">
+              Final itemized bill (Doctor Fee + Prescribed Medicines + 5% GST) is generated by Reception after consultation.
             </p>
           </div>
         </div>
 
-        {/* Booking Slots */}
-        <div className="sm:ml-72 sm:pl-4 mt-4 font-medium text-gray-700">
-          <p>Booking Slots</p>
+        {/* Interactive Slot Calendar (Available vs Booked/Past) */}
+        <div className="sm:ml-72 sm:pl-4 mt-6 font-medium text-slate-700 dark:text-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-base font-semibold">
+              Select Date & Time Slot (Live Availability)
+            </p>
+            <div className="flex items-center gap-3 text-xs">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-full bg-primary inline-block" />
+                Selected
+              </span>
+              <span className="inline-flex items-center gap-1 text-rose-500">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-400 inline-block" />
+                Booked
+              </span>
+              <span className="inline-flex items-center gap-1 text-slate-400">
+                <span className="w-2.5 h-2.5 rounded-full bg-slate-300 inline-block" />
+                Past
+              </span>
+            </div>
+          </div>
+
           <div className="flex gap-3 items-center w-full overflow-x-scroll mt-4">
-            {docSlots.length &&
+            {docSlots.length > 0 &&
               docSlots.map((item, index) => (
                 <div
-                  className={`text-center py-6 min-w-16 rounded-full cursor-pointer ${
+                  className={`text-center py-5 min-w-16 rounded-2xl cursor-pointer transition ${
                     slotIndex === index
-                      ? "bg-primary text-white"
-                      : "border border-gray-200"
+                      ? "bg-primary text-white shadow-sm"
+                      : "border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-primary"
                   }`}
                   onClick={() => {
                     setSlotIndex(index);
@@ -201,38 +226,50 @@ const Appointments = () => {
                 >
                   {item.length > 0 && (
                     <>
-                      <p>{daysOfWeek[item[0].datetime.getDay()]}</p>
-                      <p>{item[0].datetime.getDate()}</p>
+                      <p className="text-xs">
+                        {daysOfWeek[item[0].datetime.getDay()]}
+                      </p>
+                      <p className="text-base font-bold">
+                        {item[0].datetime.getDate()}
+                      </p>
                     </>
                   )}
                 </div>
               ))}
           </div>
-          <div className="flex items-center gap-3 w-full overflow-x-scroll mt-4">
+
+          <div className="flex flex-wrap items-center gap-2.5 w-full mt-4">
             {docSlots.length > 0 &&
-              docSlots[slotIndex]?.map((item, index) => (
-                <button
-                  type="button"
-                  disabled={item.isBooked}
-                  onClick={() => !item.isBooked && setSlotTime(item.time)}
-                  className={`text-sm font-light flex-shrink-0 px-5 py-2 rounded-full transition ${
-                    item.isBooked
-                      ? "bg-rose-50 dark:bg-rose-950/40 text-rose-400 border border-rose-200 dark:border-rose-800 cursor-not-allowed line-through"
-                      : item.time === slotTime
-                      ? "bg-primary text-white cursor-pointer"
-                      : "text-gray-500 dark:text-slate-300 border border-gray-300 dark:border-slate-700 cursor-pointer hover:border-primary"
-                  }`}
-                  key={index}
-                >
-                  {item.time.toLowerCase()}
-                  {item.isBooked ? " (Booked)" : ""}
-                </button>
-              ))}
+              docSlots[slotIndex]?.map((item, index) => {
+                const disabled = item.isBooked || item.isPast;
+                return (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => !disabled && setSlotTime(item.time)}
+                    className={`text-xs font-medium px-4 py-2 rounded-full transition ${
+                      item.isBooked
+                        ? "bg-rose-50 dark:bg-rose-950/40 text-rose-400 border border-rose-200 dark:border-rose-800 cursor-not-allowed line-through"
+                        : item.isPast
+                        ? "bg-slate-100 dark:bg-slate-800 text-slate-400 border border-slate-200 dark:border-slate-700 cursor-not-allowed"
+                        : item.time === slotTime
+                        ? "bg-primary text-white cursor-pointer shadow-sm"
+                        : "text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 cursor-pointer hover:border-primary"
+                    }`}
+                    key={index}
+                  >
+                    {item.time.toLowerCase()}
+                    {item.isBooked ? " (Booked)" : item.isPast ? " (Past)" : ""}
+                  </button>
+                );
+              })}
           </div>
+
           <button
+            type="button"
             onClick={bookAppointment}
-            disabled={isBooking}
-            className="bg-primary text-white text-sm font-light px-14 py-3 rounded-full my-6 flex items-center gap-2 disabled:opacity-70"
+            disabled={isBooking || !slotTime}
+            className="bg-primary text-white text-sm font-medium px-10 py-3 rounded-full my-6 flex items-center gap-2 disabled:opacity-60 hover:opacity-90 transition"
           >
             {isBooking ? (
               <>
@@ -240,12 +277,11 @@ const Appointments = () => {
                 Booking...
               </>
             ) : (
-              "Book an Appointment"
+              "Book Appointment"
             )}
           </button>
         </div>
 
-        {/* Listing Related Doctor */}
         <RelatedDoctors docId={docId} speciality={docInfo.speciality} />
       </div>
     )
