@@ -1,42 +1,18 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-*.egg
-*.egg-info/
+# Environment variables
+.env
+backend/.env
+frontend/.env
+
+# Node / Build artifacts
+node_modules/
 dist/
 build/
-.eggs/
 
-# Virtual environments
-venv/
-env/
-.venv/
-.env
-
-# Database
-database/hospital.db
-
-# IDE
+# IDE & OS
 .vscode/
 .idea/
-*.swp
-*.swo
-
-# OS
 .DS_Store
 Thumbs.db
-
-# Pytest
-.pytest_cache/
-tests/
-!backend/tests/
-htmlcov/
-.coverage
-
-# Node / MERN
-node_modules/
 
 # Logs
 *.log

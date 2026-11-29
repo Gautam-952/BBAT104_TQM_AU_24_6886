@@ -2,8 +2,6 @@ import express from "express";
 import cors from "cors";
 import "dotenv/config";
 import adminRouter from "./routes/adminRoute.js";
-import doctorRouter from "./routes/doctorRoute.js";
-import userRouter from "./routes/userRoute.js";
 import authRouter from "./routes/authRoute.js";
 import usersRouter from "./routes/usersRoute.js";
 import patientsRouter from "./routes/patientsRoute.js";
@@ -30,11 +28,7 @@ export const createApp = () => {
   app.use("/api/dashboard", dashboardRouter);
   app.use("/api/doctors", doctorsRouter);
   app.use("/api/facilities", facilityRouter);
-
-  // Baseline HMS Routes (protected via unified JWT + RBAC middleware)
   app.use("/api/admin", adminRouter);
-  app.use("/api/doctor", doctorRouter);
-  app.use("/api/user", userRouter);
 
   app.get("/", (req, res) => {
     res.status(200).json({

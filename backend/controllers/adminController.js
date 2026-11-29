@@ -1,10 +1,7 @@
 import validator from "validator";
 import { v2 as cloudinary } from "cloudinary";
 import doctorModel from "../model/doctorModel.js";
-import appointmentModel from "../model/appointmentModel.js";
-import userModel from "../model/userModel.js";
-import Facility from "../models/Facility.js";
-import { login as authLogin } from "./authController.js";
+import User from "../models/User.js";
 import { assignUniqueDoctorCabin } from "./usersController.js";
 import {
   isValidName,
@@ -77,7 +74,7 @@ const addDoctor = async (req, res) => {
       });
     }
 
-    if (await userModel.findOne({ email: cleanEmail })) {
+    if (await User.findOne({ email: cleanEmail })) {
       return res.status(409).json({
         success: false,
         message: "A user with this email already exists",
@@ -150,7 +147,7 @@ const addDoctor = async (req, res) => {
         .json({ success: false, message: cabinErr.message });
     }
 
-    const createdUser = await userModel.create({
+    const createdUser = await User.create({
       name: cleanName,
       email: cleanEmail,
       password: String(password),
@@ -173,12 +170,12 @@ const addDoctor = async (req, res) => {
   }
 };
 
-// Delegate legacy /api/admin/login to unified JWT auth
-const loginAdmin = (req, res) => authLogin(req, res);
-
 const allDoctors = async (req, res) => {
   try {
-    const doctors = await doctorModel.find({}).select("-password");
+    const doctors = await doctorModel
+      .find({})
+      .select("-password")
+      .sort({ date: -1, _id: -1 });
     res.json({
       success: true,
       message: "Doctors Data Fetch Successfully",
@@ -190,72 +187,4 @@ const allDoctors = async (req, res) => {
   }
 };
 
-const appointmentsAdmin = async (req, res) => {
-  try {
-    const appointments = await appointmentModel.find({}).sort({ date: -1 });
-    res.json({ success: true, appointments });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
-const appointmentCancel = async (req, res) => {
-  try {
-    const { appointmentId } = req.body;
-    const appointmentData = await appointmentModel.findById(appointmentId);
-    if (!appointmentData) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Appointment not found" });
-    }
-
-    await appointmentModel.findByIdAndUpdate(appointmentId, {
-      cancelled: true,
-      status: "Cancelled",
-    });
-
-    const { docId, slotDate, slotTime } = appointmentData;
-    const doctorData = await doctorModel.findById(docId);
-    if (doctorData && doctorData.slots_booked?.[slotDate]) {
-      const slots_booked = { ...doctorData.slots_booked };
-      slots_booked[slotDate] = slots_booked[slotDate].filter(
-        (e) => e !== slotTime
-      );
-      await doctorModel.findByIdAndUpdate(docId, { slots_booked });
-    }
-
-    res.json({ success: true, message: "Appointment Cancelled" });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
-const adminDashboard = async (req, res) => {
-  try {
-    const doctors = await doctorModel.find({});
-    const patients = await userModel.find({ role: "Patient" });
-    const appointments = await appointmentModel.find({});
-
-    const dashData = {
-      doctors: doctors.length,
-      patients: patients.length,
-      appointments: appointments.length,
-      latestAppointments: appointments.reverse().slice(0, 5),
-    };
-    res.json({ success: true, dashData });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
-export {
-  addDoctor,
-  loginAdmin,
-  allDoctors,
-  appointmentsAdmin,
-  appointmentCancel,
-  adminDashboard,
-};
+export { addDoctor, allDoctors };
