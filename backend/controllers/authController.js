@@ -2,6 +2,14 @@ import validator from "validator";
 import User from "../models/User.js";
 import doctorModel from "../model/doctorModel.js";
 import { signUserToken } from "../middleware/auth.js";
+import {
+  isValidName,
+  isValidIndianPhone,
+  normalizeName,
+  normalizePhone,
+  NAME_ERROR_MSG,
+  PHONE_ERROR_MSG,
+} from "../utils/validators.js";
 
 export const sanitizeUser = (userDoc) => {
   if (!userDoc) return null;
@@ -28,6 +36,14 @@ export const register = async (req, res) => {
       });
     }
 
+    const cleanName = normalizeName(name);
+    if (!isValidName(cleanName)) {
+      return res.status(400).json({
+        success: false,
+        message: NAME_ERROR_MSG,
+      });
+    }
+
     const cleanEmail = String(email).trim().toLowerCase();
     if (!validator.isEmail(cleanEmail)) {
       return res.status(400).json({
@@ -43,6 +59,14 @@ export const register = async (req, res) => {
       });
     }
 
+    const cleanPhone = phone ? normalizePhone(phone) : "";
+    if (cleanPhone && !isValidIndianPhone(cleanPhone)) {
+      return res.status(400).json({
+        success: false,
+        message: PHONE_ERROR_MSG,
+      });
+    }
+
     const existingEmail = await User.findOne({ email: cleanEmail });
     if (existingEmail) {
       return res.status(409).json({
@@ -51,7 +75,6 @@ export const register = async (req, res) => {
       });
     }
 
-    const cleanPhone = phone ? String(phone).trim() : "";
     if (cleanPhone) {
       const existingPhone = await User.findOne({ phone: cleanPhone });
       if (existingPhone) {
@@ -65,7 +88,7 @@ export const register = async (req, res) => {
 
     // Public registration is strictly locked to Patient role
     const newUser = await User.create({
-      name: String(name).trim(),
+      name: cleanName,
       email: cleanEmail,
       password: String(password),
       role: "Patient",
@@ -84,6 +107,13 @@ export const register = async (req, res) => {
       user: sanitizeUser(newUser),
     });
   } catch (error) {
+    if (error.name === "ValidationError") {
+      const firstMsg = Object.values(error.errors || {})[0]?.message;
+      return res.status(400).json({
+        success: false,
+        message: firstMsg || error.message,
+      });
+    }
     if (error.code === 11000) {
       const field = Object.keys(error.keyPattern || {})[0] || "field";
       return res.status(409).json({

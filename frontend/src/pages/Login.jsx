@@ -5,6 +5,7 @@ import { AppContext } from "../context/AppContext.jsx";
 import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
 import { ROLE_HOME } from "../utils/roleRoutes.js";
+import { validateName, validatePhone, normalizePhone } from "../utils/validators.js";
 
 const DEMO_ACCOUNTS = [
   {
@@ -58,17 +59,44 @@ const Login = () => {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [nameError, setNameError] = useState("");
+  const [phoneError, setPhoneError] = useState("");
 
   const { token, userData, loginWithCredentials, registerPatient } =
     useContext(AppContext);
 
+  const handleNameChange = (val) => {
+    setName(val);
+    setNameError(validateName(val));
+  };
+
+  const handlePhoneChange = (val) => {
+    setPhone(val);
+    setPhoneError(validatePhone(val, { required: true }));
+  };
+
   const onSubmitHandler = async (event) => {
     event.preventDefault();
+    if (state === "Sign Up") {
+      const nErr = validateName(name);
+      const pErr = validatePhone(phone, { required: true });
+      setNameError(nErr);
+      setPhoneError(pErr);
+      if (nErr || pErr) {
+        toast.error(nErr || pErr);
+        return;
+      }
+    }
     setSubmitting(true);
     try {
       let loggedUser;
       if (state === "Sign Up") {
-        loggedUser = await registerPatient({ name, email, password, phone });
+        loggedUser = await registerPatient({
+          name: name.trim(),
+          email,
+          password,
+          phone: normalizePhone(phone),
+        });
       } else {
         loggedUser = await loginWithCredentials(email, password);
       }
@@ -137,28 +165,42 @@ const Login = () => {
                 <label className="text-sm font-medium">Full Name</label>
                 <input
                   type="text"
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => handleNameChange(e.target.value)}
                   value={name}
                   placeholder="e.g. Rohan Mehta"
-                  className="border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg w-full p-2.5 mt-1 outline-primary"
+                  className={`border rounded-lg w-full p-2.5 mt-1 outline-primary bg-white dark:bg-slate-800 ${
+                    nameError
+                      ? "border-rose-500"
+                      : "border-slate-300 dark:border-slate-700"
+                  }`}
                   required
                 />
+                {nameError && (
+                  <p className="text-xs text-rose-500 mt-1">{nameError}</p>
+                )}
               </div>
               <div>
                 <label className="text-sm font-medium">
                   Phone Number{" "}
                   <span className="text-xs text-slate-400">
-                    (Poka-Yoke duplicate check)
+                    (10-digit Indian mobile · Poka-Yoke check)
                   </span>
                 </label>
                 <input
                   type="tel"
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => handlePhoneChange(e.target.value)}
                   value={phone}
                   placeholder="e.g. 9876543210"
-                  className="border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg w-full p-2.5 mt-1 outline-primary"
+                  className={`border rounded-lg w-full p-2.5 mt-1 outline-primary bg-white dark:bg-slate-800 ${
+                    phoneError
+                      ? "border-rose-500"
+                      : "border-slate-300 dark:border-slate-700"
+                  }`}
                   required
                 />
+                {phoneError && (
+                  <p className="text-xs text-rose-500 mt-1">{phoneError}</p>
+                )}
               </div>
             </>
           )}

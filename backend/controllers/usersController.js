@@ -3,6 +3,14 @@ import User from "../models/User.js";
 import doctorModel from "../model/doctorModel.js";
 import appointmentModel from "../model/appointmentModel.js";
 import { sanitizeUser } from "./authController.js";
+import {
+  isValidName,
+  isValidIndianPhone,
+  normalizeName,
+  normalizePhone,
+  NAME_ERROR_MSG,
+  PHONE_ERROR_MSG,
+} from "../utils/validators.js";
 
 /**
  * GET /api/users (Admin only)
@@ -58,6 +66,14 @@ export const createUserByAdmin = async (req, res) => {
       });
     }
 
+    const cleanName = normalizeName(name);
+    if (!isValidName(cleanName)) {
+      return res.status(400).json({
+        success: false,
+        message: NAME_ERROR_MSG,
+      });
+    }
+
     if (!["Admin", "Doctor", "Receptionist", "Patient"].includes(role)) {
       return res.status(400).json({
         success: false,
@@ -80,6 +96,14 @@ export const createUserByAdmin = async (req, res) => {
       });
     }
 
+    const cleanPhone = phone ? normalizePhone(phone) : "";
+    if (cleanPhone && !isValidIndianPhone(cleanPhone)) {
+      return res.status(400).json({
+        success: false,
+        message: PHONE_ERROR_MSG,
+      });
+    }
+
     if (await User.findOne({ email: cleanEmail })) {
       return res.status(409).json({
         success: false,
@@ -87,7 +111,6 @@ export const createUserByAdmin = async (req, res) => {
       });
     }
 
-    const cleanPhone = phone ? String(phone).trim() : "";
     if (cleanPhone && (await User.findOne({ phone: cleanPhone }))) {
       return res.status(409).json({
         success: false,
@@ -100,7 +123,7 @@ export const createUserByAdmin = async (req, res) => {
       let doc = await doctorModel.findOne({ email: cleanEmail });
       if (!doc) {
         doc = await doctorModel.create({
-          name: String(name).trim(),
+          name: cleanName,
           email: cleanEmail,
           password: "linked-user-account",
           image:
@@ -123,7 +146,7 @@ export const createUserByAdmin = async (req, res) => {
     }
 
     const created = await User.create({
-      name: String(name).trim(),
+      name: cleanName,
       email: cleanEmail,
       password: String(password),
       role,
@@ -141,6 +164,13 @@ export const createUserByAdmin = async (req, res) => {
       user: sanitizeUser(created),
     });
   } catch (error) {
+    if (error.name === "ValidationError") {
+      const firstMsg = Object.values(error.errors || {})[0]?.message;
+      return res.status(400).json({
+        success: false,
+        message: firstMsg || error.message,
+      });
+    }
     if (error.code === 11000) {
       return res.status(409).json({
         success: false,
@@ -166,21 +196,39 @@ export const updateUserByAdmin = async (req, res) => {
         .json({ success: false, message: "User not found" });
     }
 
-    if (phone && phone.trim() !== user.phone) {
-      const dup = await User.findOne({
-        phone: phone.trim(),
-        _id: { $ne: id },
-      });
-      if (dup) {
-        return res.status(409).json({
+    if (phone !== undefined && String(phone).trim() !== "") {
+      const cleanPhone = normalizePhone(phone);
+      if (!isValidIndianPhone(cleanPhone)) {
+        return res.status(400).json({
           success: false,
-          message: "Poka-Yoke Duplicate Alert: phone number already in use",
+          message: PHONE_ERROR_MSG,
         });
       }
-      user.phone = phone.trim();
+      if (cleanPhone !== user.phone) {
+        const dup = await User.findOne({
+          phone: cleanPhone,
+          _id: { $ne: id },
+        });
+        if (dup) {
+          return res.status(409).json({
+            success: false,
+            message: "Poka-Yoke Duplicate Alert: phone number already in use",
+          });
+        }
+        user.phone = cleanPhone;
+      }
     }
 
-    if (name) user.name = name.trim();
+    if (name !== undefined) {
+      const cleanName = normalizeName(name);
+      if (!isValidName(cleanName)) {
+        return res.status(400).json({
+          success: false,
+          message: NAME_ERROR_MSG,
+        });
+      }
+      user.name = cleanName;
+    }
     if (role && ["Admin", "Doctor", "Receptionist", "Patient"].includes(role)) {
       user.role = role;
     }
@@ -310,13 +358,28 @@ export const registerPatientByStaff = async (req, res) => {
       });
     }
 
+    const cleanName = normalizeName(name);
+    if (!isValidName(cleanName)) {
+      return res.status(400).json({
+        success: false,
+        message: NAME_ERROR_MSG,
+      });
+    }
+
     const cleanEmail = String(email).trim().toLowerCase();
-    const cleanPhone = String(phone).trim();
+    const cleanPhone = normalizePhone(phone);
 
     if (!validator.isEmail(cleanEmail)) {
       return res
         .status(400)
         .json({ success: false, message: "Invalid email format" });
+    }
+
+    if (!isValidIndianPhone(cleanPhone)) {
+      return res.status(400).json({
+        success: false,
+        message: PHONE_ERROR_MSG,
+      });
     }
 
     const dupEmail = await User.findOne({ email: cleanEmail });
@@ -336,7 +399,7 @@ export const registerPatientByStaff = async (req, res) => {
     }
 
     const patient = await User.create({
-      name: String(name).trim(),
+      name: cleanName,
       email: cleanEmail,
       password: password ? String(password) : "patient123",
       role: "Patient",
@@ -353,6 +416,13 @@ export const registerPatientByStaff = async (req, res) => {
       patient: sanitizeUser(patient),
     });
   } catch (error) {
+    if (error.name === "ValidationError") {
+      const firstMsg = Object.values(error.errors || {})[0]?.message;
+      return res.status(400).json({
+        success: false,
+        message: firstMsg || error.message,
+      });
+    }
     if (error.code === 11000) {
       return res.status(409).json({
         success: false,

@@ -4,6 +4,11 @@ import { assets } from "../assets/assets";
 import api from "../api/axiosClient.js";
 import { toast } from "react-toastify";
 import { AiOutlineLoading3Quarters } from "react-icons/ai";
+import {
+  validateName,
+  validatePhone,
+  normalizePhone,
+} from "../utils/validators.js";
 
 const MyProfile = () => {
   const { userData, setUserData, backendUrl, token, loadUserProfileData } =
@@ -11,13 +16,27 @@ const MyProfile = () => {
   const [isEdit, setIsEdit] = useState(false);
   const [image, setImage] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [nameError, setNameError] = useState("");
+  const [phoneError, setPhoneError] = useState("");
 
   const updateUserProfileData = async () => {
+    const nErr = validateName(userData?.name);
+    const pErr = validatePhone(userData?.phone, { required: false });
+    setNameError(nErr);
+    setPhoneError(pErr);
+    if (nErr || pErr) {
+      toast.error(nErr || pErr);
+      return;
+    }
+
     setLoading(true); // Start loading
     try {
       const formData = new FormData();
-      formData.append("name", userData.name);
-      formData.append("phone", userData.phone);
+      formData.append("name", userData.name.trim());
+      formData.append(
+        "phone",
+        userData.phone ? normalizePhone(userData.phone) : ""
+      );
       formData.append("address", JSON.stringify(userData.address));
       formData.append("dob", userData.dob);
       formData.append("gender", userData.gender);
@@ -69,15 +88,21 @@ const MyProfile = () => {
           <img className="w-36 rounded" src={userData.image} alt="" />
         )}
         {isEdit ? (
-          <input
-            type="text"
-            className="bg-gray-50 text-3xl font-medium max-w-60 mt-4 outline-primary"
-            value={userData.name}
-            spellCheck={false}
-            onChange={(e) =>
-              setUserData((prev) => ({ ...prev, name: e.target.value }))
-            }
-          />
+          <div>
+            <input
+              type="text"
+              className="bg-gray-50 dark:bg-slate-800 text-3xl font-medium max-w-60 mt-4 outline-primary border rounded px-2"
+              value={userData.name}
+              spellCheck={false}
+              onChange={(e) => {
+                setNameError(validateName(e.target.value));
+                setUserData((prev) => ({ ...prev, name: e.target.value }));
+              }}
+            />
+            {nameError && (
+              <p className="text-xs text-rose-500 mt-1">{nameError}</p>
+            )}
+          </div>
         ) : (
           <p className="font-medium text-3xl text-neutral-800 dark:text-white mt-4">
             {userData.name}
@@ -101,14 +126,22 @@ const MyProfile = () => {
             <p className="text-blue-500">{userData.email}</p>
             <p className="font-medium">Phone:</p>
             {isEdit ? (
-              <input
-                type="tel"
-                className="bg-gray-100 max-w-52 outline-primary"
-                value={userData.phone}
-                onChange={(e) =>
-                  setUserData((prev) => ({ ...prev, phone: e.target.value }))
-                }
-              />
+              <div>
+                <input
+                  type="tel"
+                  className="bg-gray-100 dark:bg-slate-800 max-w-52 outline-primary border rounded px-2 py-1"
+                  value={userData.phone || ""}
+                  onChange={(e) => {
+                    setPhoneError(
+                      validatePhone(e.target.value, { required: false })
+                    );
+                    setUserData((prev) => ({ ...prev, phone: e.target.value }));
+                  }}
+                />
+                {phoneError && (
+                  <p className="text-xs text-rose-500 mt-1">{phoneError}</p>
+                )}
+              </div>
             ) : (
               <p className="text-blue-500">{userData.phone}</p>
             )}

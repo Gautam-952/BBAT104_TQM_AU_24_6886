@@ -4,6 +4,14 @@ import doctorModel from "../model/doctorModel.js";
 import appointmentModel from "../model/appointmentModel.js";
 import userModel from "../model/userModel.js";
 import { login as authLogin } from "./authController.js";
+import {
+  isValidName,
+  isValidIndianPhone,
+  normalizeName,
+  normalizePhone,
+  NAME_ERROR_MSG,
+  PHONE_ERROR_MSG,
+} from "../utils/validators.js";
 
 const DEFAULT_DOC_IMG =
   "data:image/svg+xml;utf8," +
@@ -44,6 +52,22 @@ const addDoctor = async (req, res) => {
         .status(400)
         .json({ success: false, message: "Please Fill All Fields" });
     }
+    const cleanName = normalizeName(name);
+    if (!isValidName(cleanName)) {
+      return res.status(400).json({
+        success: false,
+        message: NAME_ERROR_MSG,
+      });
+    }
+
+    const cleanPhone = phone ? normalizePhone(phone) : "";
+    if (cleanPhone && !isValidIndianPhone(cleanPhone)) {
+      return res.status(400).json({
+        success: false,
+        message: PHONE_ERROR_MSG,
+      });
+    }
+
     const cleanEmail = String(email).trim().toLowerCase();
     if (!validator.isEmail(cleanEmail)) {
       return res.status(400).json({
@@ -77,7 +101,7 @@ const addDoctor = async (req, res) => {
       typeof address === "string" ? JSON.parse(address) : address;
 
     const newDoctor = await doctorModel.create({
-      name: String(name).trim(),
+      name: cleanName,
       email: cleanEmail,
       image: imageUrl,
       password: "linked-user-account",
@@ -91,11 +115,11 @@ const addDoctor = async (req, res) => {
     });
 
     await userModel.create({
-      name: String(name).trim(),
+      name: cleanName,
       email: cleanEmail,
       password: String(password),
       role: "Doctor",
-      phone: phone ? String(phone).trim() : undefined,
+      phone: cleanPhone || undefined,
       doctorId: newDoctor._id,
       image: imageUrl,
     });

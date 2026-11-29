@@ -22,7 +22,7 @@ export const seedDatabase = async () => {
 
   if (!primaryDocProfile) {
     primaryDocProfile = await doctorModel.create({
-      name: "Dr. Aarav Sharma",
+      name: "Dr Aarav Sharma",
       email: "doctor@hms.com",
       password: "seeded-doctor-profile",
       image: makeDoctorAvatar("AS", "#dbeafe", "#1d4ed8"),
@@ -42,7 +42,7 @@ export const seedDatabase = async () => {
   // Additional doctors for directory & calendar filtering
   const extraDoctors = [
     {
-      name: "Dr. Meera Nair",
+      name: "Dr Meera Nair",
       email: "meera.nair@hms.com",
       image: makeDoctorAvatar("MN", "#dcfce7", "#15803d"),
       speciality: "Gynecologist",
@@ -53,7 +53,7 @@ export const seedDatabase = async () => {
       address: { line1: "OPD Wing B, Room 204", line2: "Amrapali Medical Center" },
     },
     {
-      name: "Dr. Vikram Joshi",
+      name: "Dr Vikram Joshi",
       email: "vikram.joshi@hms.com",
       image: makeDoctorAvatar("VJ", "#fef3c7", "#b45309"),
       speciality: "Neurologist",
@@ -64,7 +64,7 @@ export const seedDatabase = async () => {
       address: { line1: "Neuro Care Block, Room 301", line2: "Amrapali Medical Center" },
     },
     {
-      name: "Dr. Ananya Rao",
+      name: "Dr Ananya Rao",
       email: "ananya.rao@hms.com",
       image: makeDoctorAvatar("AR", "#fce7f3", "#be185d"),
       speciality: "Dermatologist",
@@ -75,7 +75,7 @@ export const seedDatabase = async () => {
       address: { line1: "Skin & Care Wing, Room 115", line2: "Amrapali Medical Center" },
     },
     {
-      name: "Dr. Kabir Patel",
+      name: "Dr Kabir Patel",
       email: "kabir.patel@hms.com",
       image: makeDoctorAvatar("KP", "#ede9fe", "#6d28d9"),
       speciality: "Pediatricians",
@@ -107,14 +107,14 @@ export const seedDatabase = async () => {
       email: "admin@hms.com",
       password: process.env.ADMIN_PASSWORD || "admin123",
       role: "Admin",
-      phone: "9800000001",
+      phone: "9876543210",
     },
     {
-      name: "Dr. Aarav Sharma",
+      name: "Dr Aarav Sharma",
       email: "doctor@hms.com",
       password: "doctor123",
       role: "Doctor",
-      phone: "9800000002",
+      phone: "9876543211",
       doctorId: primaryDocProfile._id,
     },
     {
@@ -122,14 +122,14 @@ export const seedDatabase = async () => {
       email: "reception@hms.com",
       password: "reception123",
       role: "Receptionist",
-      phone: "9800000003",
+      phone: "9876543212",
     },
     {
       name: "Rohan Mehta",
       email: "patient@hms.com",
       password: "patient123",
       role: "Patient",
-      phone: "9800000004",
+      phone: "9876543213",
       gender: "Male",
       dob: "1998-05-14",
       bloodGroup: "O+",

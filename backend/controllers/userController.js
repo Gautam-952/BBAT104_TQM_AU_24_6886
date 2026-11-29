@@ -6,6 +6,14 @@ import appointmentModel from "../model/appointmentModel.js";
 import Bill from "../models/Bill.js";
 import razorpay from "razorpay";
 import { register as authRegister, login as authLogin } from "./authController.js";
+import {
+  isValidName,
+  isValidIndianPhone,
+  normalizeName,
+  normalizePhone,
+  NAME_ERROR_MSG,
+  PHONE_ERROR_MSG,
+} from "../utils/validators.js";
 
 const getRazorpayInstance = () => {
   if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
@@ -46,7 +54,21 @@ const updateProfile = async (req, res) => {
         .json({ success: false, message: "Some Data are Missing" });
     }
 
-    const cleanPhone = phone ? String(phone).trim() : "";
+    const cleanName = normalizeName(name);
+    if (!isValidName(cleanName)) {
+      return res.status(400).json({
+        success: false,
+        message: NAME_ERROR_MSG,
+      });
+    }
+
+    const cleanPhone = phone ? normalizePhone(phone) : "";
+    if (cleanPhone && !isValidIndianPhone(cleanPhone)) {
+      return res.status(400).json({
+        success: false,
+        message: PHONE_ERROR_MSG,
+      });
+    }
     if (cleanPhone) {
       const dupPhone = await userModel.findOne({
         phone: cleanPhone,
@@ -65,7 +87,7 @@ const updateProfile = async (req, res) => {
       typeof address === "string" ? JSON.parse(address) : address;
 
     const updatePayload = {
-      name,
+      name: cleanName,
       address: parsedAddress,
       dob,
       gender,

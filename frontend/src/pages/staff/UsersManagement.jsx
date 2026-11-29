@@ -2,6 +2,11 @@ import React, { useEffect, useState } from "react";
 import { UserPlus, Users, Search, Trash2 } from "lucide-react";
 import api from "../../api/axiosClient.js";
 import { toast } from "react-toastify";
+import {
+  validateName,
+  validatePhone,
+  normalizePhone,
+} from "../../utils/validators.js";
 
 const UsersManagement = () => {
   const [users, setUsers] = useState([]);
@@ -14,6 +19,8 @@ const UsersManagement = () => {
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("Doctor");
   const [speciality, setSpeciality] = useState("General physician");
+  const [nameError, setNameError] = useState("");
+  const [phoneError, setPhoneError] = useState("");
 
   const loadUsers = async () => {
     try {
@@ -35,11 +42,20 @@ const UsersManagement = () => {
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    const nErr = validateName(name);
+    const pErr = validatePhone(phone, { required: false });
+    setNameError(nErr);
+    setPhoneError(pErr);
+    if (nErr || pErr) {
+      toast.error(nErr || pErr);
+      return;
+    }
+
     try {
       const { data } = await api.post("/api/users", {
-        name,
+        name: name.trim(),
         email,
-        phone,
+        phone: phone.trim() ? normalizePhone(phone) : "",
         password,
         role,
         ...(role === "Doctor" ? { speciality } : {}),
@@ -50,6 +66,8 @@ const UsersManagement = () => {
         setEmail("");
         setPhone("");
         setPassword("");
+        setNameError("");
+        setPhoneError("");
         loadUsers();
       }
     } catch (err) {
@@ -116,30 +134,54 @@ const UsersManagement = () => {
           <UserPlus className="w-4 h-4 text-primary" />
           <span>Provision Privileged / Staff / Patient Account</span>
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          <input
-            type="text"
-            placeholder="Full Name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-            className="p-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-start">
+          <div>
+            <input
+              type="text"
+              placeholder="Full Name *"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setNameError(validateName(e.target.value));
+              }}
+              required
+              className={`w-full p-2 text-sm rounded-lg border bg-white dark:bg-slate-800 ${
+                nameError
+                  ? "border-rose-500"
+                  : "border-slate-300 dark:border-slate-700"
+              }`}
+            />
+            {nameError && (
+              <p className="text-[11px] text-rose-500 mt-1">{nameError}</p>
+            )}
+          </div>
           <input
             type="email"
-            placeholder="Email"
+            placeholder="Email *"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
             className="p-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
           />
-          <input
-            type="tel"
-            placeholder="Phone (Unique)"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className="p-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
-          />
+          <div>
+            <input
+              type="tel"
+              placeholder="10-Digit Mobile"
+              value={phone}
+              onChange={(e) => {
+                setPhone(e.target.value);
+                setPhoneError(validatePhone(e.target.value, { required: false }));
+              }}
+              className={`w-full p-2 text-sm rounded-lg border bg-white dark:bg-slate-800 ${
+                phoneError
+                  ? "border-rose-500"
+                  : "border-slate-300 dark:border-slate-700"
+              }`}
+            />
+            {phoneError && (
+              <p className="text-[11px] text-rose-500 mt-1">{phoneError}</p>
+            )}
+          </div>
           <input
             type="password"
             placeholder="Password (min 6)"

@@ -1,5 +1,12 @@
 import mongoose from "mongoose";
 import bcrypt from "bcrypt";
+import {
+  isValidName,
+  isValidIndianPhone,
+  normalizePhone,
+  NAME_ERROR_MSG,
+  PHONE_ERROR_MSG,
+} from "../utils/validators.js";
 
 const DEFAULT_AVATAR =
   "data:image/svg+xml;utf8," +
@@ -9,7 +16,17 @@ const DEFAULT_AVATAR =
 
 const userSchema = new mongoose.Schema(
   {
-    name: { type: String, required: true, trim: true },
+    name: {
+      type: String,
+      required: [true, NAME_ERROR_MSG],
+      trim: true,
+      minlength: [2, NAME_ERROR_MSG],
+      maxlength: [60, NAME_ERROR_MSG],
+      validate: {
+        validator: (v) => isValidName(v),
+        message: NAME_ERROR_MSG,
+      },
+    },
     email: {
       type: String,
       required: true,
@@ -35,6 +52,13 @@ const userSchema = new mongoose.Schema(
       unique: true,
       sparse: true,
       trim: true,
+      validate: {
+        validator: (v) => {
+          if (v === undefined || v === null || v === "") return true;
+          return isValidIndianPhone(v);
+        },
+        message: PHONE_ERROR_MSG,
+      },
     },
     image: {
       type: String,
@@ -102,8 +126,13 @@ async function generateUniqueUhid(UserModel) {
 
 userSchema.pre("validate", async function (next) {
   try {
-    if (this.phone === "" || this.phone === null) {
+    if (this.name) {
+      this.name = String(this.name).trim();
+    }
+    if (this.phone === "" || this.phone === null || this.phone === undefined) {
       this.phone = undefined;
+    } else {
+      this.phone = normalizePhone(this.phone);
     }
 
     if (this.role === "Patient") {

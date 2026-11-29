@@ -1,8 +1,17 @@
 import mongoose from "mongoose";
+import { isValidName, NAME_ERROR_MSG } from "../utils/validators.js";
 
 const doctorSchema = new mongoose.Schema(
   {
-    name: { type: String, required: true },
+    name: {
+      type: String,
+      required: [true, NAME_ERROR_MSG],
+      trim: true,
+      validate: {
+        validator: (v) => isValidName(v),
+        message: NAME_ERROR_MSG,
+      },
+    },
     email: { type: String, required: true, unique: true },
     password: { type: String, required: true },
     image: { type: String, required: true },

@@ -3,6 +3,7 @@ import { Stethoscope, UserPlus, Search, CheckCircle2, XCircle } from "lucide-rea
 import api from "../../api/axiosClient.js";
 import { AppContext } from "../../context/AppContext.jsx";
 import { toast } from "react-toastify";
+import { validateName } from "../../utils/validators.js";
 
 const SPECIALITIES = [
   "General physician",
@@ -31,6 +32,7 @@ const DoctorsManagement = () => {
   const [address1, setAddress1] = useState("OPD Wing");
   const address2 = "Amrapali Medical Center";
   const [submitting, setSubmitting] = useState(false);
+  const [nameError, setNameError] = useState("");
 
   const loadDoctors = async () => {
     try {
@@ -47,10 +49,16 @@ const DoctorsManagement = () => {
 
   const handleAddDoctor = async (e) => {
     e.preventDefault();
+    const nErr = validateName(name);
+    setNameError(nErr);
+    if (nErr) {
+      toast.error(nErr);
+      return;
+    }
     setSubmitting(true);
     try {
       const formData = new FormData();
-      formData.append("name", name);
+      formData.append("name", name.trim());
       formData.append("email", email);
       formData.append("password", password);
       formData.append("speciality", speciality);
@@ -157,15 +165,27 @@ const DoctorsManagement = () => {
           <UserPlus className="w-4 h-4 text-primary" />
           <span>Add New Doctor (Creates Profile + Doctor Login)</span>
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <input
-            type="text"
-            placeholder="Doctor Name *"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-            className="p-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
+          <div>
+            <input
+              type="text"
+              placeholder="Doctor Name *"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setNameError(validateName(e.target.value));
+              }}
+              required
+              className={`w-full p-2 text-sm rounded-lg border bg-white dark:bg-slate-800 ${
+                nameError
+                  ? "border-rose-500"
+                  : "border-slate-300 dark:border-slate-700"
+              }`}
+            />
+            {nameError && (
+              <p className="text-[11px] text-rose-500 mt-1">{nameError}</p>
+            )}
+          </div>
           <input
             type="email"
             placeholder="Email *"

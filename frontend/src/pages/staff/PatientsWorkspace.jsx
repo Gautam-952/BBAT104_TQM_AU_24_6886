@@ -3,6 +3,11 @@ import { Search, UserPlus, Users } from "lucide-react";
 import api from "../../api/axiosClient.js";
 import { AppContext } from "../../context/AppContext.jsx";
 import { toast } from "react-toastify";
+import {
+  validateName,
+  validatePhone,
+  normalizePhone,
+} from "../../utils/validators.js";
 
 const PatientsWorkspace = () => {
   const { userData } = useContext(AppContext);
@@ -20,6 +25,8 @@ const PatientsWorkspace = () => {
   const [gender, setGender] = useState("Male");
   const [dob, setDob] = useState("");
   const [bg, setBg] = useState("O+");
+  const [nameError, setNameError] = useState("");
+  const [phoneError, setPhoneError] = useState("");
 
   const loadPatients = async () => {
     try {
@@ -41,11 +48,20 @@ const PatientsWorkspace = () => {
 
   const handleRegisterPatient = async (e) => {
     e.preventDefault();
+    const nErr = validateName(name);
+    const pErr = validatePhone(phone, { required: true });
+    setNameError(nErr);
+    setPhoneError(pErr);
+    if (nErr || pErr) {
+      toast.error(nErr || pErr);
+      return;
+    }
+
     try {
       const { data } = await api.post("/api/patients", {
-        name,
+        name: name.trim(),
         email,
-        phone,
+        phone: normalizePhone(phone),
         gender,
         dob: dob || "Not Selected",
         bloodGroup: bg,
@@ -56,6 +72,8 @@ const PatientsWorkspace = () => {
         setEmail("");
         setPhone("");
         setDob("");
+        setNameError("");
+        setPhoneError("");
         loadPatients();
       }
     } catch (err) {
@@ -114,15 +132,27 @@ const PatientsWorkspace = () => {
             <UserPlus className="w-4 h-4 text-primary" />
             <span>Register Walk-In Patient (Poka-Yoke Duplicate Phone Check)</span>
           </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            <input
-              type="text"
-              placeholder="Patient Name *"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-              className="p-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3 items-start">
+            <div>
+              <input
+                type="text"
+                placeholder="Patient Name *"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setNameError(validateName(e.target.value));
+                }}
+                required
+                className={`w-full p-2 text-sm rounded-lg border bg-white dark:bg-slate-800 ${
+                  nameError
+                    ? "border-rose-500"
+                    : "border-slate-300 dark:border-slate-700"
+                }`}
+              />
+              {nameError && (
+                <p className="text-[11px] text-rose-500 mt-1">{nameError}</p>
+              )}
+            </div>
             <input
               type="email"
               placeholder="Email *"
@@ -131,14 +161,26 @@ const PatientsWorkspace = () => {
               required
               className="p-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
             />
-            <input
-              type="tel"
-              placeholder="Phone (Unique) *"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              required
-              className="p-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
-            />
+            <div>
+              <input
+                type="tel"
+                placeholder="10-Digit Mobile *"
+                value={phone}
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  setPhoneError(validatePhone(e.target.value, { required: true }));
+                }}
+                required
+                className={`w-full p-2 text-sm rounded-lg border bg-white dark:bg-slate-800 ${
+                  phoneError
+                    ? "border-rose-500"
+                    : "border-slate-300 dark:border-slate-700"
+                }`}
+              />
+              {phoneError && (
+                <p className="text-[11px] text-rose-500 mt-1">{phoneError}</p>
+              )}
+            </div>
             <select
               value={gender}
               onChange={(e) => setGender(e.target.value)}

@@ -243,6 +243,79 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, Frozen RBAC & Poka-Yoke", 
       .get(`/api/billing/${billId}`)
       .set("Authorization", `Bearer ${patientToken}`);
     assert.equal(pat1Bill.status, 200);
+
+    // Patient attempting to mark bill as Paid receives 403 Forbidden
+    const patPayPut = await request(app)
+      .put(`/api/billing/${billId}/pay`)
+      .set("Authorization", `Bearer ${patientToken}`)
+      .send({ paymentMethod: "UPI" });
+    assert.equal(patPayPut.status, 403);
+    assert.match(patPayPut.body.message, /Only Receptionist or Admin/i);
+
+    const patPayPatch = await request(app)
+      .patch(`/api/billing/${billId}/pay`)
+      .set("Authorization", `Bearer ${patientToken}`)
+      .send({ paymentMethod: "UPI" });
+    assert.equal(patPayPatch.status, 403);
+
+    // Doctor attempting to mark bill as Paid receives 403 Forbidden
+    const docPay = await request(app)
+      .put(`/api/billing/${billId}/pay`)
+      .set("Authorization", `Bearer ${doctorToken}`)
+      .send({ paymentMethod: "Cash" });
+    assert.equal(docPay.status, 403);
+
+    // Receptionist can process payment
+    const recPay = await request(app)
+      .patch(`/api/billing/${billId}/pay`)
+      .set("Authorization", `Bearer ${receptionToken}`)
+      .send({ paymentMethod: "UPI" });
+    assert.equal(recPay.status, 200);
+    assert.equal(recPay.body.bill.status, "Paid");
+  });
+
+  it("rejects invalid Poka-Yoke names and phone numbers with 400 Bad Request", async () => {
+    // Numeric/special-char name rejected
+    const badName = await request(app).post("/api/auth/register").send({
+      name: "00001Raghav Jindal",
+      email: "badname@hms.com",
+      password: "password123",
+      phone: "9876543219",
+    });
+    assert.equal(badName.status, 400);
+    assert.equal(badName.body.message, "Name must contain only letters and spaces");
+
+    // 9-digit phone rejected
+    const shortPhone = await request(app).post("/api/auth/register").send({
+      name: "Raghav Jindal",
+      email: "shortphone@hms.com",
+      password: "password123",
+      phone: "999999999",
+    });
+    assert.equal(shortPhone.status, 400);
+    assert.equal(shortPhone.body.message, "Enter a valid 10-digit mobile number");
+
+    // Repeated dummy 10-digit phone rejected
+    const dummyPhone = await request(app).post("/api/auth/register").send({
+      name: "Raghav Jindal",
+      email: "dummyphone@hms.com",
+      password: "password123",
+      phone: "9999999999",
+    });
+    assert.equal(dummyPhone.status, 400);
+    assert.equal(dummyPhone.body.message, "Enter a valid 10-digit mobile number");
+
+    // Schema-level Mongoose validation check directly on User model
+    await assert.rejects(
+      () =>
+        User.create({
+          name: "00001Raghav Jindal",
+          email: "schemabad@hms.com",
+          password: "password123",
+          phone: "9876543218",
+        }),
+      (err) => err.name === "ValidationError"
+    );
   });
 
   it("enforces Poka-Yoke double-booking prevention and Patient appointment isolation", async () => {
