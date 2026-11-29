@@ -1,9 +1,20 @@
+import validator from "validator";
 import appointmentModel from "../model/appointmentModel.js";
 import doctorModel from "../model/doctorModel.js";
 import User from "../models/User.js";
 import Consultation from "../models/Consultation.js";
 import Bill from "../models/Bill.js";
 import Facility from "../models/Facility.js";
+import { signUserToken } from "../middleware/auth.js";
+import { sanitizeUser } from "./authController.js";
+import {
+  isValidName,
+  isValidIndianPhone,
+  normalizeName,
+  normalizePhone,
+  NAME_ERROR_MSG,
+  PHONE_ERROR_MSG,
+} from "../utils/validators.js";
 
 function parseSlotDate(slotDate) {
   if (!slotDate) return null;
@@ -290,6 +301,230 @@ export const getAppointmentById = async (req, res) => {
   }
 };
 
+async function assertSlotBookable({ docId, slotDate, slotTime }) {
+  if (isPastSlotDate(slotDate)) {
+    const err = new Error(
+      "Poka-Yoke Date Error: Cannot book an appointment for a past date"
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const docData = await doctorModel.findById(docId).select("-password");
+  if (!docData) {
+    const err = new Error("Doctor not found");
+    err.statusCode = 404;
+    throw err;
+  }
+  if (!docData.available) {
+    const err = new Error("Doctor is currently unavailable for appointments");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const activeConflict = await appointmentModel.findOne({
+    docId: String(docId),
+    slotDate: String(slotDate),
+    slotTime: String(slotTime),
+    status: { $ne: "Cancelled" },
+    cancelled: false,
+  });
+
+  const slotsBooked = { ...(docData.slots_booked || {}) };
+  const slotList = slotsBooked[slotDate] || [];
+
+  if (activeConflict || slotList.includes(slotTime)) {
+    const err = new Error(
+      `Slot already booked: ${docData.name} already has an active appointment on ${slotDate.replace(/_/g, "/")} at ${slotTime}`
+    );
+    err.statusCode = 409;
+    throw err;
+  }
+
+  return { docData, slotsBooked, slotList };
+}
+
+async function persistScheduledAppointment({
+  patientUser,
+  docData,
+  slotsBooked,
+  slotList,
+  slotDate,
+  slotTime,
+  notes,
+}) {
+  slotsBooked[slotDate] = [...slotList, slotTime];
+
+  const doctorFee = Number(docData.fees ?? docData.fee ?? 0);
+  const assignedCabin = await Facility.findOne({
+    category: "Doctor Cabin",
+    assignedDoctorId: docData._id,
+  }).lean();
+  const cabinCode = assignedCabin?.unitCode || docData.cabinCode || "";
+
+  const cleanDoc = docData.toObject();
+  delete cleanDoc.slots_booked;
+  cleanDoc.fees = doctorFee;
+  cleanDoc.fee = doctorFee;
+  cleanDoc.cabinCode = cabinCode;
+
+  const cleanPatient = patientUser.toObject();
+  delete cleanPatient.password;
+
+  const newAppointment = await appointmentModel.create({
+    patientId: patientUser._id,
+    userId: String(patientUser._id),
+    docId: String(docData._id),
+    slotDate: String(slotDate),
+    slotTime: String(slotTime),
+    userData: cleanPatient,
+    docData: cleanDoc,
+    patientUhid: patientUser.uhid || "",
+    cabinCode,
+    amount: doctorFee,
+    date: Date.now(),
+    status: "Scheduled",
+    notes: notes || "",
+  });
+
+  await doctorModel.findByIdAndUpdate(docData._id, {
+    slots_booked: slotsBooked,
+  });
+
+  return newAppointment;
+}
+
+/**
+ * POST /api/appointments/public-book
+ * Unauthenticated guest booking with Poka-Yoke validation + automatic Patient registration.
+ */
+export const publicBookAppointment = async (req, res) => {
+  try {
+    const {
+      doctorId,
+      docId,
+      slotDate,
+      slotTime,
+      patientName,
+      name,
+      phone,
+      email,
+      notes,
+    } = req.body || {};
+
+    const targetDocId = doctorId || docId;
+    const rawName = patientName || name;
+
+    if (!targetDocId || !slotDate || !slotTime || !rawName || !phone || !email) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Doctor, slot date, slot time, full name, mobile number, and email are required",
+      });
+    }
+
+    const cleanName = normalizeName(rawName);
+    if (!isValidName(cleanName)) {
+      return res.status(400).json({
+        success: false,
+        message: NAME_ERROR_MSG,
+      });
+    }
+
+    const cleanPhone = normalizePhone(phone);
+    if (!isValidIndianPhone(cleanPhone)) {
+      return res.status(400).json({
+        success: false,
+        message: PHONE_ERROR_MSG,
+      });
+    }
+
+    const cleanEmail = String(email).trim().toLowerCase();
+    if (!validator.isEmail(cleanEmail)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter a valid email address",
+      });
+    }
+
+    // Verify slot availability BEFORE auto-creating any patient record
+    const { docData, slotsBooked, slotList } = await assertSlotBookable({
+      docId: targetDocId,
+      slotDate,
+      slotTime,
+    });
+
+    const existingUser = await User.findOne({
+      $or: [{ phone: cleanPhone }, { email: cleanEmail }],
+    });
+
+    if (existingUser && existingUser.role !== "Patient") {
+      return res.status(409).json({
+        success: false,
+        message:
+          "This email or phone belongs to a hospital staff account. Please log in to book.",
+      });
+    }
+
+    let isNewUser = false;
+    let patientUser = existingUser;
+    const tempPassword = "Welcome@123";
+
+    if (!patientUser) {
+      isNewUser = true;
+      patientUser = await User.create({
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        password: tempPassword,
+        role: "Patient",
+      });
+    }
+
+    const appointment = await persistScheduledAppointment({
+      patientUser,
+      docData,
+      slotsBooked,
+      slotList,
+      slotDate,
+      slotTime,
+      notes,
+    });
+
+    if (isNewUser) {
+      const token = signUserToken(patientUser);
+      return res.status(201).json({
+        success: true,
+        message:
+          "Appointment booked & patient account auto-created with UHID",
+        isNewUser: true,
+        uhid: patientUser.uhid,
+        email: patientUser.email,
+        phone: patientUser.phone,
+        tempPassword,
+        token,
+        user: sanitizeUser(patientUser),
+        appointment,
+      });
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: "Appointment booked and linked to existing patient UHID",
+      isNewUser: false,
+      uhid: patientUser.uhid,
+      email: patientUser.email,
+      phone: patientUser.phone,
+      appointment,
+    });
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
 /**
  * POST /api/appointments
  * Creates appointment in 'Scheduled' state (NO premature bill created).
@@ -303,14 +538,6 @@ export const createAppointment = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Doctor, slot date, and slot time are required",
-      });
-    }
-
-    if (isPastSlotDate(slotDate)) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "Poka-Yoke Date Error: Cannot book an appointment for a past date",
       });
     }
 
@@ -334,72 +561,21 @@ export const createAppointment = async (req, res) => {
       });
     }
 
-    const docData = await doctorModel.findById(docId).select("-password");
-    if (!docData) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Doctor not found" });
-    }
-    if (!docData.available) {
-      return res.status(400).json({
-        success: false,
-        message: "Doctor is currently unavailable for appointments",
-      });
-    }
-
-    const activeConflict = await appointmentModel.findOne({
-      docId: String(docId),
-      slotDate: String(slotDate),
-      slotTime: String(slotTime),
-      status: { $ne: "Cancelled" },
-      cancelled: false,
+    const { docData, slotsBooked, slotList } = await assertSlotBookable({
+      docId,
+      slotDate,
+      slotTime,
     });
 
-    const slotsBooked = { ...(docData.slots_booked || {}) };
-    const slotList = slotsBooked[slotDate] || [];
-
-    if (activeConflict || slotList.includes(slotTime)) {
-      return res.status(409).json({
-        success: false,
-        message: `Poka-Yoke Slot Conflict: ${docData.name} already has an active appointment on ${slotDate.replace(/_/g, "/")} at ${slotTime}`,
-      });
-    }
-
-    slotsBooked[slotDate] = [...slotList, slotTime];
-
-    const doctorFee = Number(docData.fees ?? docData.fee ?? 0);
-    const assignedCabin = await Facility.findOne({
-      category: "Doctor Cabin",
-      assignedDoctorId: docData._id,
-    }).lean();
-    const cabinCode = assignedCabin?.unitCode || docData.cabinCode || "";
-
-    const cleanDoc = docData.toObject();
-    delete cleanDoc.slots_booked;
-    cleanDoc.fees = doctorFee;
-    cleanDoc.fee = doctorFee;
-    cleanDoc.cabinCode = cabinCode;
-
-    const cleanPatient = patientUser.toObject();
-    delete cleanPatient.password;
-
-    const newAppointment = await appointmentModel.create({
-      patientId: patientUser._id,
-      userId: String(patientUser._id),
-      docId: String(docData._id),
-      slotDate: String(slotDate),
-      slotTime: String(slotTime),
-      userData: cleanPatient,
-      docData: cleanDoc,
-      patientUhid: patientUser.uhid || "",
-      cabinCode,
-      amount: doctorFee,
-      date: Date.now(),
-      status: "Scheduled",
-      notes: notes || "",
+    const newAppointment = await persistScheduledAppointment({
+      patientUser,
+      docData,
+      slotsBooked,
+      slotList,
+      slotDate,
+      slotTime,
+      notes,
     });
-
-    await doctorModel.findByIdAndUpdate(docId, { slots_booked: slotsBooked });
 
     return res.status(201).json({
       success: true,
@@ -407,7 +583,10 @@ export const createAppointment = async (req, res) => {
       appointment: newAppointment,
     });
   } catch (error) {
-    return res.status(500).json({ success: false, message: error.message });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message,
+    });
   }
 };
 

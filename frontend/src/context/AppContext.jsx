@@ -140,6 +140,14 @@ const AppContextProvider = (props) => {
     }
   }, [logout]);
 
+  const setAuthSession = useCallback((newToken, newUser) => {
+    if (!newToken || !newUser) return;
+    localStorage.setItem("token", newToken);
+    localStorage.setItem("hms_user", JSON.stringify(newUser));
+    setToken(newToken);
+    setUserData(newUser);
+  }, []);
+
   const loginWithCredentials = async (email, password) => {
     const { data } = await api.post("/api/auth/login", { email, password });
     if (data.success) {
@@ -203,6 +211,7 @@ const AppContextProvider = (props) => {
     loadUserProfileData,
     loginWithCredentials,
     registerPatient,
+    setAuthSession,
     logout,
     darkMode,
     toggleDarkMode,

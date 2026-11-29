@@ -681,4 +681,93 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, OPD State Machine & Auto-B
     assert.equal(bookNewDocRes.body.appointment.status, "Scheduled");
     assert.equal(bookNewDocRes.body.appointment.cabinCode, "CAB-110");
   });
+
+  it("supports public /api/doctors, guest booking auto-registration (isNewUser=true/false), and Poka-Yoke guards", async () => {
+    // 1. Unauthenticated GET /api/doctors & booked-slots return 200 OK
+    const publicDocsRes = await request(app).get("/api/doctors");
+    assert.equal(publicDocsRes.status, 200);
+    assert.ok(Array.isArray(publicDocsRes.body.doctors) && publicDocsRes.body.doctors.length > 0);
+
+    const publicSlotsRes = await request(app)
+      .get("/api/appointments/booked-slots")
+      .query({ doctorId: doctorProfileId, date: "30_12_2026" });
+    assert.equal(publicSlotsRes.status, 200);
+
+    // 2. Invalid name or phone rejected with 400 Bad Request
+    const badGuestName = await request(app)
+      .post("/api/appointments/public-book")
+      .send({
+        doctorId: doctorProfileId,
+        slotDate: "30_12_2026",
+        slotTime: "10:00 AM",
+        patientName: "001Guest",
+        phone: "9811223344",
+        email: "guest1@hms.com",
+      });
+    assert.equal(badGuestName.status, 400);
+
+    const badGuestPhone = await request(app)
+      .post("/api/appointments/public-book")
+      .send({
+        doctorId: doctorProfileId,
+        slotDate: "30_12_2026",
+        slotTime: "10:00 AM",
+        patientName: "Kavya Nair",
+        phone: "12345",
+        email: "kavya.nair@hms.com",
+      });
+    assert.equal(badGuestPhone.status, 400);
+
+    // 3. Valid new guest booking auto-registers Patient (UHID-2026-XXXX) & returns tempPassword + JWT
+    const guestBook1 = await request(app)
+      .post("/api/appointments/public-book")
+      .send({
+        doctorId: doctorProfileId,
+        slotDate: "30_12_2026",
+        slotTime: "10:00 AM",
+        patientName: "Kavya Nair",
+        phone: "9811223344",
+        email: "kavya.nair@hms.com",
+      });
+    assert.equal(guestBook1.status, 201);
+    assert.equal(guestBook1.body.isNewUser, true);
+    assert.match(guestBook1.body.uhid, /^UHID-2026-\d{4}$/);
+    assert.equal(guestBook1.body.tempPassword, "Welcome@123");
+    assert.ok(guestBook1.body.token);
+    assert.equal(guestBook1.body.user.role, "Patient");
+    assert.equal(guestBook1.body.appointment.status, "Scheduled");
+    assert.equal(guestBook1.body.appointment.patientUhid, guestBook1.body.uhid);
+
+    // 4. Double-booking same slot returns 409 Conflict
+    const doubleBookGuest = await request(app)
+      .post("/api/appointments/public-book")
+      .send({
+        doctorId: doctorProfileId,
+        slotDate: "30_12_2026",
+        slotTime: "10:00 AM",
+        patientName: "Another Patient",
+        phone: "9811223355",
+        email: "another@hms.com",
+      });
+    assert.equal(doubleBookGuest.status, 409);
+
+    // 5. Booking another slot with same phone/email links existing UHID (isNewUser=false) without duplicate User
+    const guestBook2 = await request(app)
+      .post("/api/appointments/public-book")
+      .send({
+        doctorId: doctorProfileId,
+        slotDate: "30_12_2026",
+        slotTime: "10:30 AM",
+        patientName: "Kavya Nair",
+        phone: "9811223344",
+        email: "kavya.nair@hms.com",
+      });
+    assert.equal(guestBook2.status, 201);
+    assert.equal(guestBook2.body.isNewUser, false);
+    assert.equal(guestBook2.body.uhid, guestBook1.body.uhid);
+    assert.equal(guestBook2.body.tempPassword, undefined);
+
+    const userCount = await User.countDocuments({ phone: "9811223344" });
+    assert.equal(userCount, 1);
+  });
 });

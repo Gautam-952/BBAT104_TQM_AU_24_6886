@@ -6,6 +6,7 @@ import {
   getBookedSlots,
   getAppointmentById,
   createAppointment,
+  publicBookAppointment,
   checkInAppointment,
   rescheduleAppointment,
   completeAppointment,
@@ -15,8 +16,9 @@ import { authenticate, authorizeRoles } from "../middleware/auth.js";
 
 const appointmentsRouter = express.Router();
 
-// Privacy-safe slot availability endpoint (public-to-authenticated, zero PII)
+// Privacy-safe slot availability & public guest booking (auto-registers patient)
 appointmentsRouter.get("/booked-slots", getBookedSlots);
+appointmentsRouter.post("/public-book", publicBookAppointment);
 
 appointmentsRouter.use(authenticate);
 

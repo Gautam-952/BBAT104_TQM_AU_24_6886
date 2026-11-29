@@ -181,10 +181,10 @@ const Navbar = () => {
         ) : (
           <button
             type="button"
-            className="bg-primary text-white px-4 py-1.5 rounded-full text-xs sm:text-sm font-medium hover:opacity-90 transition whitespace-nowrap shrink-0"
+            className="bg-primary text-white px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium hover:opacity-90 transition whitespace-nowrap shrink-0"
             onClick={() => navigate("/login")}
           >
-            Login
+            Staff / Patient Login
           </button>
         )}
 

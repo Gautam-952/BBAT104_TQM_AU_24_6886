@@ -41,7 +41,7 @@ export const ROLE_TABS = {
 
 export const PUBLIC_TABS = [
   { to: "/", label: "Home" },
-  { to: "/doctors", label: "Doctors" },
+  { to: "/doctors", label: "All Doctors" },
   { to: "/about", label: "About" },
   { to: "/contact", label: "Contact" },
 ];

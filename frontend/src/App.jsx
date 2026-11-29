@@ -279,14 +279,7 @@ const App = () => {
             </ProtectedRoute>
           }
         />
-        <Route
-          path="/appointment/:docId"
-          element={
-            <ProtectedRoute allowedRoles={["Patient", "Receptionist", "Admin"]}>
-              <Appointments />
-            </ProtectedRoute>
-          }
-        />
+        <Route path="/appointment/:docId" element={<Appointments />} />
 
         {/* Legacy / Generic Redirects */}
         <Route path="/dashboard" element={<RoleRedirect />} />
