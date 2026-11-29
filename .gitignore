@@ -31,8 +31,12 @@ Thumbs.db
 # Pytest
 .pytest_cache/
 tests/
+!backend/tests/
 htmlcov/
 .coverage
+
+# Node / MERN
+node_modules/
 
 # Logs
 *.log

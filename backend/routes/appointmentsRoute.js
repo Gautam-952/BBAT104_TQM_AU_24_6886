@@ -1,0 +1,47 @@
+import express from "express";
+import {
+  listAppointments,
+  getAppointmentById,
+  createAppointment,
+  checkInAppointment,
+  completeAppointment,
+  cancelAppointment,
+} from "../controllers/appointmentController.js";
+import { authenticate, authorizeRoles } from "../middleware/auth.js";
+
+const appointmentsRouter = express.Router();
+
+appointmentsRouter.use(authenticate);
+
+appointmentsRouter.get(
+  "/",
+  authorizeRoles("Admin", "Receptionist", "Doctor", "Patient"),
+  listAppointments
+);
+appointmentsRouter.get(
+  "/:id",
+  authorizeRoles("Admin", "Receptionist", "Doctor", "Patient"),
+  getAppointmentById
+);
+appointmentsRouter.post(
+  "/",
+  authorizeRoles("Admin", "Receptionist", "Patient"),
+  createAppointment
+);
+appointmentsRouter.put(
+  "/:id/check-in",
+  authorizeRoles("Admin", "Receptionist"),
+  checkInAppointment
+);
+appointmentsRouter.put(
+  "/:id/complete",
+  authorizeRoles("Doctor"),
+  completeAppointment
+);
+appointmentsRouter.put(
+  "/:id/cancel",
+  authorizeRoles("Admin", "Receptionist", "Doctor", "Patient"),
+  cancelAppointment
+);
+
+export default appointmentsRouter;
