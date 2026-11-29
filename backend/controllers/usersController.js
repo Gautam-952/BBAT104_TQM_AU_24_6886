@@ -526,16 +526,36 @@ export const updateOwnProfile = async (req, res) => {
     if (body.bloodGroup !== undefined) user.bloodGroup = body.bloodGroup;
 
     if (body.preferences && typeof body.preferences === "object") {
+      const allowedThemes = [
+        "Clinical Blue",
+        "Emerald Care",
+        "High Contrast",
+        "Warm Neutral",
+      ];
+      if (body.preferences.customColor !== undefined) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Custom hex colors are not supported. Choose one of: Clinical Blue, Emerald Care, High Contrast, Warm Neutral.",
+        });
+      }
+      if (
+        body.preferences.theme !== undefined &&
+        !allowedThemes.includes(String(body.preferences.theme).trim())
+      ) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Invalid theme preset. Allowed themes: Clinical Blue, Emerald Care, High Contrast, Warm Neutral.",
+        });
+      }
       user.preferences = {
         ...user.preferences,
         ...(typeof body.preferences.darkMode === "boolean"
           ? { darkMode: body.preferences.darkMode }
           : {}),
-        ...(typeof body.preferences.theme === "string"
-          ? { theme: body.preferences.theme }
-          : {}),
-        ...(typeof body.preferences.customColor === "string"
-          ? { customColor: body.preferences.customColor }
+        ...(body.preferences.theme !== undefined
+          ? { theme: String(body.preferences.theme).trim() }
           : {}),
       };
     }

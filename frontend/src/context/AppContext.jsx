@@ -13,23 +13,12 @@ export const THEME_PRESETS = {
 
 function hexToRgbString(hex) {
   const clean = hex.replace("#", "").trim();
-  const full =
-    clean.length === 3
-      ? clean
-          .split("")
-          .map((c) => c + c)
-          .join("")
-      : clean;
-  const num = parseInt(full, 16);
+  const num = parseInt(clean, 16);
   if (Number.isNaN(num)) return "95 111 255";
   const r = (num >> 16) & 255;
   const g = (num >> 8) & 255;
   const b = num & 255;
   return `${r} ${g} ${b}`;
-}
-
-export function isValidHexColor(hex) {
-  return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test((hex || "").trim());
 }
 
 const AppContextProvider = (props) => {
@@ -45,21 +34,18 @@ const AppContextProvider = (props) => {
   });
   const [authLoading, setAuthLoading] = useState(false);
 
-  // Q03.1 Dark Mode & Q03.2 Custom Themes
+  // Q03.1 Dark Mode & Q03.2 Curated Theme Presets
   const [darkMode, setDarkMode] = useState(
     () => localStorage.getItem("hms_dark_mode") === "true"
   );
-  const [themeName, setThemeName] = useState(
-    () => localStorage.getItem("hms_theme_name") || "Clinical Blue"
-  );
-  const [customColor, setCustomColor] = useState(
-    () => localStorage.getItem("hms_custom_color") || "#5f6FFF"
-  );
+  const [themeName, setThemeName] = useState(() => {
+    const saved = localStorage.getItem("hms_theme_name");
+    return saved && THEME_PRESETS[saved] ? saved : "Clinical Blue";
+  });
 
   const currencySymbol = "₹";
   const backendUrl = import.meta.env.VITE_BACKEND_URL || "http://localhost:4000";
 
-  // Sync DOM dark class & CSS theme variables
   useEffect(() => {
     const root = document.documentElement;
     if (darkMode) root.classList.add("dark");
@@ -68,13 +54,14 @@ const AppContextProvider = (props) => {
   }, [darkMode]);
 
   useEffect(() => {
-    const activeHex = THEME_PRESETS[themeName] || customColor || "#5f6FFF";
+    const safeName = THEME_PRESETS[themeName] ? themeName : "Clinical Blue";
+    const activeHex = THEME_PRESETS[safeName];
     const root = document.documentElement;
     root.style.setProperty("--color-primary", activeHex);
     root.style.setProperty("--color-primary-rgb", hexToRgbString(activeHex));
-    localStorage.setItem("hms_theme_name", themeName);
-    localStorage.setItem("hms_custom_color", activeHex);
-  }, [themeName, customColor]);
+    localStorage.setItem("hms_theme_name", safeName);
+    localStorage.removeItem("hms_custom_color");
+  }, [themeName]);
 
   const persistPreferences = async (nextPrefs) => {
     if (!localStorage.getItem("token")) return;
@@ -91,24 +78,14 @@ const AppContextProvider = (props) => {
     persistPreferences({ darkMode: next });
   };
 
-  const applyTheme = (name, hexOverride = null) => {
-    if (name === "Custom" && hexOverride) {
-      if (!isValidHexColor(hexOverride)) {
-        toast.error("Invalid hex color. Use #RGB or #RRGGBB format.");
-        return false;
-      }
-      setThemeName("Custom");
-      setCustomColor(hexOverride);
-      persistPreferences({ theme: "Custom", customColor: hexOverride });
-      return true;
+  const applyTheme = (name) => {
+    if (!THEME_PRESETS[name]) {
+      toast.error("Please select one of the 4 curated themes.");
+      return false;
     }
-    if (THEME_PRESETS[name]) {
-      setThemeName(name);
-      setCustomColor(THEME_PRESETS[name]);
-      persistPreferences({ theme: name, customColor: THEME_PRESETS[name] });
-      return true;
-    }
-    return false;
+    setThemeName(name);
+    persistPreferences({ theme: name });
+    return true;
   };
 
   const getDoctorsData = useCallback(async () => {
@@ -147,11 +124,11 @@ const AppContextProvider = (props) => {
           if (typeof data.user.preferences.darkMode === "boolean") {
             setDarkMode(data.user.preferences.darkMode);
           }
-          if (data.user.preferences.theme) {
+          if (
+            data.user.preferences.theme &&
+            THEME_PRESETS[data.user.preferences.theme]
+          ) {
             setThemeName(data.user.preferences.theme);
-          }
-          if (data.user.preferences.customColor) {
-            setCustomColor(data.user.preferences.customColor);
           }
         }
       }
@@ -230,7 +207,6 @@ const AppContextProvider = (props) => {
     darkMode,
     toggleDarkMode,
     themeName,
-    customColor,
     applyTheme,
     THEME_PRESETS,
   };

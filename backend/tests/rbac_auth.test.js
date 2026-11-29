@@ -250,7 +250,7 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, Frozen RBAC & Poka-Yoke", 
       .set("Authorization", `Bearer ${patientToken}`)
       .send({ paymentMethod: "UPI" });
     assert.equal(patPayPut.status, 403);
-    assert.match(patPayPut.body.message, /Only Receptionist or Admin/i);
+    assert.match(patPayPut.body.message, /Patients cannot process or mark bills as paid/i);
 
     const patPayPatch = await request(app)
       .patch(`/api/billing/${billId}/pay`)
@@ -264,6 +264,7 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, Frozen RBAC & Poka-Yoke", 
       .set("Authorization", `Bearer ${doctorToken}`)
       .send({ paymentMethod: "Cash" });
     assert.equal(docPay.status, 403);
+    assert.match(docPay.body.message, /Only Receptionist or Admin/i);
 
     // Receptionist can process payment
     const recPay = await request(app)
@@ -337,11 +338,91 @@ describe("BBAT104 HMS — 4-Role JWT Auth, Auto-UHID, Frozen RBAC & Poka-Yoke", 
       .send({ docId: doctorProfileId, slotDate, slotTime });
     assert.equal(bookConflict.status, 409);
 
-    // Patient 2 cannot view Patient 1's appointment (403)
+    // Past date booking rejected with 400 Bad Request
+    const pastBook = await request(app)
+      .post("/api/appointments")
+      .set("Authorization", `Bearer ${patientToken}`)
+      .send({ docId: doctorProfileId, slotDate: "1_1_2020", slotTime: "10:00 AM" });
+    assert.equal(pastBook.status, 400);
+
+    // Patient 2 cannot view or cancel Patient 1's appointment (403)
     const pat2View = await request(app)
       .get(`/api/appointments/${apptId}`)
       .set("Authorization", `Bearer ${patient2Token}`);
     assert.equal(pat2View.status, 403);
+
+    const pat2Cancel = await request(app)
+      .patch(`/api/appointments/${apptId}/cancel`)
+      .set("Authorization", `Bearer ${patient2Token}`);
+    assert.equal(pat2Cancel.status, 403);
+
+    // Patient /my endpoints return only own records
+    const patMyAppts = await request(app)
+      .get("/api/appointments/my")
+      .set("Authorization", `Bearer ${patientToken}`);
+    assert.equal(patMyAppts.status, 200);
+    assert.ok(patMyAppts.body.appointments.length >= 1);
+    assert.ok(
+      patMyAppts.body.appointments.every(
+        (a) => String(a.patientId || a.userId) === patient1Id
+      )
+    );
+
+    const patMyRx = await request(app)
+      .get("/api/consultations/my")
+      .set("Authorization", `Bearer ${patientToken}`);
+    assert.equal(patMyRx.status, 200);
+
+    const patMyBills = await request(app)
+      .get("/api/billing/my")
+      .set("Authorization", `Bearer ${patientToken}`);
+    assert.equal(patMyBills.status, 200);
+    assert.ok(
+      patMyBills.body.bills.every((b) => String(b.patientId) === patient1Id)
+    );
+
+    // Patient cannot create or mutate doctors (403) while GET /api/doctors works (200)
+    const docListRes = await request(app).get("/api/doctors");
+    assert.equal(docListRes.status, 200);
+    const patAddDoc = await request(app)
+      .post("/api/doctors")
+      .set("Authorization", `Bearer ${patientToken}`)
+      .send({ name: "Fake Doctor" });
+    assert.equal(patAddDoc.status, 403);
+
+    // Patient can update own profile fields but cannot mutate role or uhid (403)
+    const profOk = await request(app)
+      .put("/api/users/profile")
+      .set("Authorization", `Bearer ${patientToken}`)
+      .send({ age: 28, gender: "Male", address: { line1: "22 Mall Road", line2: "Nainital" } });
+    assert.equal(profOk.status, 200);
+    assert.equal(profOk.body.user.age, 28);
+
+    const profTamper = await request(app)
+      .put("/api/users/profile")
+      .set("Authorization", `Bearer ${patientToken}`)
+      .send({ role: "Admin" });
+    assert.equal(profTamper.status, 403);
+
+    // Theme preferences: accept 4 curated presets, reject custom hex or unknown themes (400)
+    const validTheme = await request(app)
+      .put("/api/auth/preferences")
+      .set("Authorization", `Bearer ${patientToken}`)
+      .send({ darkMode: true, theme: "Emerald Care" });
+    assert.equal(validTheme.status, 200);
+    assert.equal(validTheme.body.preferences.theme, "Emerald Care");
+
+    const badHexTheme = await request(app)
+      .put("/api/auth/preferences")
+      .set("Authorization", `Bearer ${patientToken}`)
+      .send({ theme: "#ff0000" });
+    assert.equal(badHexTheme.status, 400);
+
+    const badCustomColor = await request(app)
+      .put("/api/auth/preferences")
+      .set("Authorization", `Bearer ${patientToken}`)
+      .send({ theme: "Clinical Blue", customColor: "#123456" });
+    assert.equal(badCustomColor.status, 400);
 
     // Receptionist can check-in Patient 1's appointment
     const checkInRes = await request(app)

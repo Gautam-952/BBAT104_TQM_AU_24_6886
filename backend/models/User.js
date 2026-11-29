@@ -83,8 +83,16 @@ const userSchema = new mongoose.Schema(
     },
     preferences: {
       darkMode: { type: Boolean, default: false },
-      theme: { type: String, default: "Clinical Blue" },
-      customColor: { type: String, default: "#5f6FFF" },
+      theme: {
+        type: String,
+        enum: [
+          "Clinical Blue",
+          "Emerald Care",
+          "High Contrast",
+          "Warm Neutral",
+        ],
+        default: "Clinical Blue",
+      },
     },
     createdAt: { type: Date, default: Date.now },
   },

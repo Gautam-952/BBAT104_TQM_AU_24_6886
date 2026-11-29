@@ -78,7 +78,6 @@ export const authenticate = async (req, res, next) => {
       preferences: user.preferences || {
         darkMode: false,
         theme: "Clinical Blue",
-        customColor: "#5f6FFF",
       },
     };
 

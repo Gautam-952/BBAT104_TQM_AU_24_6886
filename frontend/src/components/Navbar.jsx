@@ -9,7 +9,6 @@ const Navbar = () => {
   const navigate = useNavigate();
   const [showMenu, setShowMenu] = useState(false);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
-  const [hexInput, setHexInput] = useState("#5f6FFF");
 
   const {
     token,
@@ -126,31 +125,6 @@ const Navbar = () => {
                     />
                   </button>
                 ))}
-              </div>
-              <div className="mt-3 pt-2 border-t border-slate-200 dark:border-slate-700">
-                <p className="text-[11px] text-slate-500 mb-1">
-                  Custom Hex (#RRGGBB)
-                </p>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={hexInput}
-                    onChange={(e) => setHexInput(e.target.value)}
-                    placeholder="#5f6FFF"
-                    className="flex-1 text-xs px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (applyTheme("Custom", hexInput)) {
-                        setShowThemeMenu(false);
-                      }
-                    }}
-                    className="px-2.5 py-1 text-xs rounded bg-primary text-white"
-                  >
-                    Apply
-                  </button>
-                </div>
               </div>
             </div>
           )}

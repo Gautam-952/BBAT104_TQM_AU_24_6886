@@ -203,34 +203,48 @@ export const getMe = async (req, res) => {
   }
 };
 
+const ALLOWED_THEMES = [
+  "Clinical Blue",
+  "Emerald Care",
+  "High Contrast",
+  "Warm Neutral",
+];
+
 /**
  * PUT /api/auth/preferences
- * Saves Q03 Dark Mode and Custom Theme preferences for the current user.
+ * Saves Q03 Dark Mode and curated Theme preset preferences for the current user.
  */
 export const updatePreferences = async (req, res) => {
   try {
     const { darkMode, theme, customColor } = req.body || {};
+    if (customColor !== undefined) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Custom hex colors are not supported. Choose one of: Clinical Blue, Emerald Care, High Contrast, Warm Neutral.",
+      });
+    }
+
     const update = {};
     if (typeof darkMode === "boolean") {
       update["preferences.darkMode"] = darkMode;
     }
-    if (typeof theme === "string" && theme.trim()) {
-      update["preferences.theme"] = theme.trim();
-    }
-    if (typeof customColor === "string" && customColor.trim()) {
-      if (!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(customColor.trim())) {
+    if (theme !== undefined) {
+      const cleanTheme = typeof theme === "string" ? theme.trim() : "";
+      if (!ALLOWED_THEMES.includes(cleanTheme)) {
         return res.status(400).json({
           success: false,
-          message: "Invalid hex color code. Use #RGB or #RRGGBB format.",
+          message:
+            "Invalid theme preset. Allowed themes: Clinical Blue, Emerald Care, High Contrast, Warm Neutral.",
         });
       }
-      update["preferences.customColor"] = customColor.trim();
+      update["preferences.theme"] = cleanTheme;
     }
 
     const user = await User.findByIdAndUpdate(
       req.user.id,
       { $set: update },
-      { new: true }
+      { new: true, runValidators: true }
     ).select("-password");
 
     return res.status(200).json({

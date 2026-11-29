@@ -74,8 +74,7 @@ Stores per-user UI preferences (Dark Mode, Theme). 1:1 with `users`.
 | :------------------ | :------- | :--------------------------------- | :---------------------------------- |
 | `user_id`           | INTEGER  | PRIMARY KEY, FK → users(id)        | Links to users table                |
 | `dark_mode`         | INTEGER  | NOT NULL, DEFAULT 0                | 0 = Light, 1 = Dark                 |
-| `theme_name`        | TEXT     | NOT NULL, DEFAULT 'Clinical Blue'  | Active theme name                   |
-| `custom_colors_json`| TEXT     | DEFAULT NULL                       | JSON string for custom hex colors   |
+| `theme_name`        | TEXT     | NOT NULL, DEFAULT 'Clinical Blue'  | Active curated theme preset name    |
 | `updated_at`        | TEXT     | NOT NULL                           | ISO8601 timestamp of last update    |
 
 **SQL:**
@@ -84,7 +83,6 @@ CREATE TABLE IF NOT EXISTS user_preferences (
     user_id            INTEGER PRIMARY KEY,
     dark_mode          INTEGER NOT NULL DEFAULT 0,
     theme_name         TEXT    NOT NULL DEFAULT 'Clinical Blue',
-    custom_colors_json TEXT    DEFAULT NULL,
     updated_at         TEXT    NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );

@@ -38,14 +38,14 @@ This project implements **Quality Goal Q03 (Improve Usability)** by transforming
 * **Implementation:** `app/services/theme_service.py` & `app/ui/app_ui.py`
 * **Behavior:** Seamless one-click toggle in the top navigation bar between Light (`#f8fafc`) and Dark (`#0f172a`) modes. Preferences are persisted in SQLite `user_preferences` table across restarts.
 
-### Q03.2 — Custom Themes & Color Validation
-* **Implementation:** `app/services/theme_service.py`
-* **Behavior:** Offers 4 pre-engineered medical color themes:
-  1. **Clinical Blue** (`#0f172a` base, `#3b82f6` accent)
-  2. **Emerald Care** (`#022c22` base, `#10b981` accent)
-  3. **High Contrast** (`#000000` base, `#facc15` accent)
-  4. **Warm Neutral** (`#1c1917` base, `#f97316` accent)
-* Includes hex regex validation (`#RGB` or `#RRGGBB`) ensuring accessibility and rejecting invalid color codes.
+### Q03.2 — Custom Themes (4 Curated Presets)
+* **Implementation:** `frontend/src/context/AppContext.jsx` & `backend/models/User.js`
+* **Behavior:** Offers 4 pre-engineered, high-readability medical color themes:
+  1. **Clinical Blue** (Default — `#5f6FFF` accent)
+  2. **Emerald Care** (`#10b981` accent)
+  3. **High Contrast** (`#ca8a04` accent)
+  4. **Warm Neutral** (`#f97316` accent)
+* Strictly locked to these 4 curated presets in both UI and backend schema enum validation.
 
 ### Q03.3 — Dashboard Overview & Real-Time KPIs
 * **Implementation:** `app/services/dashboard_service.py` & `app/ui/app_ui.py`
@@ -207,7 +207,7 @@ pytest -v
 | **Review 2: Database Layer** | `app/database/db.py` with foreign keys & realistic seed data | ✅ Complete |
 | **Review 2: 6 CRUD Modules** | Patients, Doctors, Users, Appointments, Records, Bills | ✅ Complete |
 | **Review 2: Q03.1 Dark Mode** | Toggle and persistence in `user_preferences` | ✅ Complete |
-| **Review 2: Q03.2 Themes** | 4 preset themes + custom hex color validation | ✅ Complete |
+| **Review 2: Q03.2 Themes** | 4 curated medical theme presets | ✅ Complete |
 | **Review 2: Q03.3 Dashboard** | Real-time KPI counts, financial totals & active feeds | ✅ Complete |
 | **Review 2: Q03.4 Filters** | Multi-criteria parameterized search across all entities | ✅ Complete |
 | **Review 2: Q03.5 Calendar** | Daily/Weekly/Monthly calendar & slot conflict prevention | ✅ Complete |
@@ -233,7 +233,7 @@ All 4 roles authenticate through `frontend/src/pages/Login.jsx` (with **One-Clic
 ### Key Integrity & Q03 Usability Controls
 - **Auto-UHID (`backend/models/User.js`):** Public registration (`POST /api/auth/register`) strictly defaults to `Patient` and auto-generates a unique `UHID-2026-XXXX` identifier.
 - **Poka-Yoke Protections:** Unique phone/email duplicate checks on registration and double-booking conflict rejection (`409 Conflict`) when a doctor already has an active slot.
-- **5 Q03 Usability Features (`frontend/src/pages/staff/`):** Dark Mode toggle, 4 Custom Medical Themes + hex validator, Role-Scoped Dashboard KPIs, Multi-Criteria Search Filters, and Daily/Weekly/Monthly Calendar View.
+- **5 Q03 Usability Features (`frontend/src/pages/staff/`):** Dark Mode toggle, 4 Curated Medical Theme presets (`Clinical Blue`, `Emerald Care`, `High Contrast`, `Warm Neutral`), Role-Scoped Dashboard KPIs, Multi-Criteria Search Filters, and Daily/Weekly/Monthly Calendar View.
 
 ### Running the Unified MERN App
 ```bash

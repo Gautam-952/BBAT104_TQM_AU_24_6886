@@ -65,7 +65,7 @@ The five mandatory Q03 usability features implemented in this project are:
 | #   | Feature              | Description                                                                 |
 | :-- | :------------------- | :-------------------------------------------------------------------------- |
 | 1   | **Dark Mode**        | Toggle between light and dark color schemes; persists per user preference   |
-| 2   | **Custom Themes**    | Preset themes (Clinical Blue, Emerald Care, High Contrast, Warm Neutral) + custom hex color support |
+| 2   | **Custom Themes**    | 4 curated high-readability presets (Clinical Blue, Emerald Care, High Contrast, Warm Neutral) |
 | 3   | **Dashboard Overview** | Real-time KPI cards: Total Patients, Total Doctors, Today's Appointments, Bills summary |
 | 4   | **Search Filters**   | Multi-criteria live search for Patients, Doctors, Appointments, and Bills   |
 | 5   | **Calendar**         | Daily/weekly/monthly appointment views with doctor slot conflict detection  |
@@ -106,7 +106,7 @@ The five mandatory Q03 usability features implemented in this project are:
 | Module                   | Service File                  | Key Operations                                              |
 | :----------------------- | :---------------------------- | :---------------------------------------------------------- |
 | **Dark Mode**            | `theme_service.py`            | Toggle dark/light; persist preference; return color tokens  |
-| **Custom Themes**        | `theme_service.py`            | Apply preset/custom themes; hex color validation            |
+| **Custom Themes**        | `theme_service.py`            | Apply one of 4 curated medical theme presets                |
 | **Dashboard Overview**   | `dashboard_service.py`        | Fetch real-time KPI counts; recent admissions               |
 | **Search Filters**       | `search_filter_service.py`    | Filter patients, doctors, appointments, bills               |
 | **Calendar**             | `calendar_service.py`         | Generate daily/weekly/monthly views; prevent double-booking |
@@ -147,8 +147,8 @@ The five mandatory Q03 usability features implemented in this project are:
 - Toggling mode shall immediately update all UI color tokens.
 
 ### FR-Q03.2: Custom Themes
-- System shall offer 4 preset themes and support custom hex color input.
-- Invalid hex codes shall be rejected with a descriptive error.
+- System shall offer 4 curated, high-readability preset themes (`Clinical Blue`, `Emerald Care`, `High Contrast`, `Warm Neutral`).
+- Unknown theme names or arbitrary hex codes shall be rejected with `400 Bad Request`.
 
 ### FR-Q03.3: Dashboard Overview
 - Dashboard shall display real-time counts: Total Patients, Total Doctors, Today's Appointments, Pending Bills, Paid Bills, Recent Admissions (last 5).

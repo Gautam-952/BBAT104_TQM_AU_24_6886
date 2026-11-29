@@ -24,7 +24,6 @@ const MyProfile = () => {
   const [loading, setLoading] = useState(false);
   const [nameError, setNameError] = useState("");
   const [phoneError, setPhoneError] = useState("");
-  const [hexInput, setHexInput] = useState("#5f6FFF");
 
   const updateUserProfileData = async () => {
     const nErr = validateName(userData?.name);
@@ -322,7 +321,7 @@ const MyProfile = () => {
           </div>
 
           <div>
-            <p className="text-sm font-medium mb-2">Custom Medical Theme</p>
+            <p className="text-sm font-medium mb-2">Curated Medical Themes</p>
             <div className="flex flex-wrap gap-2">
               {Object.entries(THEME_PRESETS).map(([name, hex]) => (
                 <button
@@ -342,22 +341,6 @@ const MyProfile = () => {
                   <span>{name}</span>
                 </button>
               ))}
-            </div>
-            <div className="flex items-center gap-2 mt-3 max-w-xs">
-              <input
-                type="text"
-                value={hexInput}
-                onChange={(e) => setHexInput(e.target.value)}
-                placeholder="#5f6FFF"
-                className="flex-1 text-xs px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-              />
-              <button
-                type="button"
-                onClick={() => applyTheme("Custom", hexInput)}
-                className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-medium"
-              >
-                Apply Hex
-              </button>
             </div>
           </div>
         </div>
